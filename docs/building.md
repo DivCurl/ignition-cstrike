@@ -311,6 +311,7 @@ engine side, so they apply to any game it runs.
 | 25 | ReGameDLL_CS's kill line in the log ends with ` (headshot)` when it was one |
 | 27 | With `fs_mount_hd` on, the engine mounts the game's own HD folder (`cstrike_hd`) over `cstrike`, and never the base's (`valve_hd`). Only the play page turns it on, for the HD models |
 | 28 | cs16-client's spectator picture-in-picture with a scaled HUD: its viewport was set in the HUD's smaller coordinates, so the inset was drawn in the wrong place and size, and a whole-number division made the top bar cover it |
+| 29 | The client counts the times it was put out of a server it didn't choose to leave (the server dropped it, or the connection timed out), so the play page tells a drop from the game's own Disconnect |
 
 ---
 

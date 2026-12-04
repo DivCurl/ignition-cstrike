@@ -146,31 +146,37 @@ public class CStrikeWebSocketServlet extends JettyWebSocketServlet {
         /** Packets handed to Jetty and not yet written to the page's connection */
         private final java.util.concurrent.atomic.AtomicInteger unsent = new java.util.concurrent.atomic.AtomicInteger();
         private final Callback sent = Callback.from(unsent::decrementAndGet, e -> unsent.decrementAndGet());
-        /** About 8 s of the match's packets: a page that reads nothing for that long is gone */
-        static final int MAX_UNSENT = 512;
+        /**
+         * About 2 s of the match's packets. A connection that stalls (a lost TCP segment resent,
+         * a Wi-Fi hiccup) stops taking them, and once the operating system's own send buffer is
+         * full they wait here; past this many, newer ones are dropped rather than queued, as the
+         * game's own network (UDP) would lose them: its channel resends what must arrive. Before,
+         * the socket was closed at 512, which cost the page a reconnect. The socket stays open: a
+         * page that is really gone is found by the idle timeout, or by its own watchdog.
+         */
+        static final int MAX_UNSENT = 64;
+        /** Packets dropped for a backed-up connection, over the socket's life */
+        private final java.util.concurrent.atomic.AtomicLong dropped = new java.util.concurrent.atomic.AtomicLong();
 
         /** A packet from the match to this page. Called on the match's thread: never waits. */
         @Override
         public void send(byte[] packet) {
             Session s = ws;
-            if (s != null && s.isOpen() && room(s)) {
+            if (s != null && s.isOpen() && room()) {
                 s.sendBinary(ByteBuffer.wrap(packet), sent);
             }
         }
 
         /**
          * Counts one more frame for the page (the match's packets and the replies to its pings
-         * alike); past {@link #MAX_UNSENT}, the page reads nothing: Jetty would queue them without
-         * end (the gateway's memory), so the socket is dropped and the link with it at once. A
-         * page still there opens a new one (its slot is kept).
+         * alike), unless {@link #MAX_UNSENT} are waiting already: then the frame is dropped.
          */
-        private boolean room(Session s) {
+        private boolean room() {
             if (unsent.incrementAndGet() <= MAX_UNSENT) {
                 return true;
             }
             unsent.decrementAndGet();
-            s.close(1013, "The connection is too slow for the match.", Callback.NOOP);
-            unlink();
+            dropped.incrementAndGet();
             return false;
         }
 
@@ -191,7 +197,7 @@ public class CStrikeWebSocketServlet extends JettyWebSocketServlet {
             Session s = ws;
             long now = System.nanoTime();
             if (s != null && message != null && message.startsWith("ping:") && message.length() < 40
-                    && now - lastPong > 500_000_000L && room(s)) {
+                    && now - lastPong > 500_000_000L && room()) {
                 lastPong = now;
                 s.sendText("pong:" + message.substring(5), sent);
             }
@@ -222,6 +228,10 @@ public class CStrikeWebSocketServlet extends JettyWebSocketServlet {
         }
 
         private void unlink() {
+            long d = dropped.getAndSet(0);
+            if (d > 0) {
+                logger.debug("Counter-Strike: {} packets dropped for a backed-up connection", d);
+            }
             String c = logged;
             logged = null;
             CStrikeModule m = GatewayHook.getModule();

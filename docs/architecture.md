@@ -138,6 +138,13 @@ A match ends 10 minutes after the last player left the game. "In the game" means
 sending that page the game, not just that its WebSocket is open: a page that links and never
 joins, or a script pinging an open socket, doesn't keep a match (and its bots) running.
 
+**Bad connections.** A WebSocket is TCP, so one lost segment holds up everything behind it until
+it's resent. When a page's connection stops taking packets, the gateway queues about 2 s of them
+and then drops the newer ones, as the game's own UDP would lose them: the socket stays open. A page
+that hears nothing for 20 s opens a new socket, for up to a minute. If the engine was put out of
+the match meanwhile (its 60 s timeout, or the server's 65 s), the page says so and rejoins in place
+once the gateway answers again, three times in ten minutes on its own: it never closes the game.
+
 Hosting and joining are limited per browser and per address, so a script that makes up browser
 ids can't take every match or every ticket: one match per browser, half the gateway's match cap
 per address (an IPv6 address counts by its /64), and 10 tickets waiting per browser, 50 per

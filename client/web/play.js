@@ -145,7 +145,7 @@ function render() {
         ? `<span class="warn">${esc(wait.error)}</span>` : stalled
         ? `<span class="warn">No data from the gateway for ${quiet} s. Still trying${net.retries ? ` (retry ${net.retries})` : ''}.</span>`
         : `<span>The game goes on when this map's data is in &middot; ${((now - wait.t0) / 1000).toFixed(0)} s</span>`}</div></div>`);
-  } else if ($('overlay').firstChild) {
+  } else if ($('overlay').firstChild && !match.rejoin) {
     setHtml($('overlay'), '');
   }
   const fps = hl.fps ? `${Math.round(hl.fps)} fps` : '';
@@ -497,7 +497,7 @@ const keepsFiles = !anonymous;
 // each of its packets one binary WebSocket message, both ways. Without a match, nothing goes out.
 const SERVER_IP = ((10 << 24) | 1) >>> 0, SERVER_PORT = 27015;
 const match = { ws: null, queue: [], up: 0, down: 0, closed: null, reconnects: 0, reconnecting: false, lastHeard: 0, silences: 0,
-  t0: 0, joinMs: 0, rtt: 0, rtts: [], pktUp: 0, pktDown: 0 };
+  t0: 0, joinMs: 0, rtt: 0, rtts: [], pktUp: 0, pktDown: 0, drops: 0, rejoins: 0, rejoin: null, rejoinTimes: [] };
 
 // Testing over the internet from a LAN: lag=RTT[,JITTER[,SPIKES[,SPIKEMS]]] (milliseconds; SPIKES:
 // the chance in percent, each second, of a stall of SPIKEMS, as TCP's resend of a lost packet holds
@@ -596,13 +596,29 @@ function askMatchName() {
   });
 }
 
-/** Joins the match: a ticket (this path has the browser's cookies), then the WebSocket. Its map. */
+/**
+ * Joins the match: a ticket (this path has the browser's cookies), then the WebSocket. Its map.
+ * A gateway that can't be reached is tried again for up to two minutes (a connection that's down
+ * for a while), the join step saying so.
+ */
 async function joinMatch() {
-  const list = await (await fetch(BASE + 'mp/matches', { cache: 'no-store' })).json();
-  const m = (list.matches || []).find(x => x.id === matchId);
-  if (!m) throw new Error('This match has ended. Start or join another from the start page.');
-  await openMatchSocket();
-  return m.map;
+  const t0 = performance.now();
+  for (let wait = 1000, tries = 1; ; wait = Math.min(wait * 2, 8000), tries++) {
+    try {
+      const list = await (await fetch(BASE + 'mp/matches', { cache: 'no-store' })).json();
+      const m = (list.matches || []).find(x => x.id === matchId);
+      if (!m) throw new Error('This match has ended. Start or join another from the start page.');
+      await openMatchSocket();
+      load.steps[3].text = 'Join the match';
+      return m.map;
+    } catch (e) {
+      const network = e instanceof TypeError || e instanceof SyntaxError || /^Could not reach/.test(e.message);
+      if (!network || match.done || performance.now() - t0 > 120000) throw e;
+      report.errors.push('join: ' + e.message.slice(0, 100));
+      load.steps[3].text = 'Join the match: the gateway does not answer, trying again (' + tries + ')';
+      await new Promise(r => setTimeout(r, wait));
+    }
+  }
 }
 
 /**
@@ -734,7 +750,77 @@ function closeMatch() {
   }
 }
 
-/** The network dropped the match's socket: a new one, for up to a minute. */
+/**
+ * The game was put out of the match without asking (the server dropped it, or its connection
+ * timed out): the page takes it back in, in place, once the match's socket is open again: the
+ * engine connects as it did at the start (the gateway gives this browser its old address), with
+ * its data already here. The player can stay out instead. On its own at most three times in ten
+ * minutes: after that the player rejoins with the button, so a match that keeps dropping them
+ * doesn't loop.
+ */
+const REJOIN_DELAY = 3000;
+function rejoinSoon() {
+  if (match.rejoin || load.phase !== 'playing' || hl.quit) return;
+  match.drops++;
+  report.errors.push('dropped from the match at ' + Math.round(performance.now() / 1000) + ' s');
+  match.inLevel = false;
+  match.connecting = false;
+  match.droppedAt = 0;
+  if (document.pointerLockElement) document.exitPointerLock();
+  const now = Date.now();
+  match.rejoinTimes = match.rejoinTimes.filter(t => now - t < 600000);
+  const auto = match.rejoinTimes.length < 3;
+  match.rejoin = { auto, at: performance.now() + REJOIN_DELAY, t0: performance.now() };
+  sendReport('dropped');
+  $('canvas').style.visibility = 'hidden';
+  $('overlay').__html = null;
+  $('overlay').innerHTML = `<div class="load"><div class="load-title">Dropped from the match</div>
+    <div class="ended-text">The connection to the match dropped. The match goes on: you go back in once the connection is back.</div>
+    <div class="ended-text" id="rejoinNote"></div>
+    <div class="ended-row"><a class="bar-link" href="" id="btnRejoin">[Rejoin]</a><a class="bar-link" href="" id="btnStayOut">[Stay out]</a>
+    <a class="bar-link" href="/system/cstrike/" id="btnHome">[Back to the start page]</a></div></div>`;
+  $('btnRejoin').addEventListener('click', (e) => { e.preventDefault(); if (match.rejoin) { match.rejoin.auto = true; match.rejoin.at = 0; } });
+  $('btnStayOut').addEventListener('click', (e) => { e.preventDefault(); stayOut(); });
+  $('btnHome').addEventListener('click', (e) => { e.preventDefault(); match.rejoin = null; backToStart(); });
+  const timer = setInterval(() => {
+    const r = match.rejoin;
+    if (!r || match.done || hl.quit || load.phase !== 'playing') { clearInterval(timer); match.rejoin = null; return; }
+    const ready = match.ws && match.ws.readyState === 1 && !match.reconnecting;
+    if (!ready && !match.ws && !match.reconnecting) reconnectMatch();   // no socket and none coming: one is tried
+    const note = $('rejoinNote');
+    const t = performance.now();
+    if (!ready) {
+      if (note) note.textContent = 'Waiting for the connection to the gateway (' + Math.round((t - r.t0) / 1000) + ' s).';
+    } else if (!r.auto) {
+      if (note) note.textContent = 'Dropped three times in ten minutes: rejoin when you are ready.';
+    } else if (t < r.at) {
+      if (note) note.textContent = 'Rejoining in ' + Math.ceil((r.at - t) / 1000) + ' s.';
+    } else {
+      clearInterval(timer);
+      match.rejoin = null;
+      match.rejoinTimes.push(Date.now());
+      match.rejoins++;
+      $('overlay').innerHTML = '';
+      $('overlay').__html = '';
+      $('canvas').style.visibility = '';
+      hl.cmd('connect 10.0.0.1:27015');   // as the engine's +connect at the start
+    }
+  }, 250);
+}
+
+/** The player stays out after a drop: the page leaves the match, and a reload joins it again. */
+function stayOut() {
+  match.rejoin = null;
+  report.ended = 'dropped';
+  closeMatch();
+  load.phase = 'ended';
+  ended('Dropped from the match', 'You stayed out of the match. Reload to rejoin.', true);
+}
+
+/**
+ * The network dropped the match's socket: a new one, for up to a minute (the match's server keeps
+ * the player that long), or five while the page waits to rejoin after a drop.
+ */
 async function reconnectMatch() {
   if (match.reconnecting) return;
   match.reconnecting = true;
@@ -742,7 +828,7 @@ async function reconnectMatch() {
   const t0 = performance.now();
   const LOST = 'lost';
   let why = LOST;
-  for (let wait = 500; performance.now() - t0 < 60000 && !hl.quit && !match.done; wait = Math.min(wait * 2, 5000)) {
+  for (let wait = 500; performance.now() - t0 < (match.rejoin ? 300000 : 60000) && !hl.quit && !match.done; wait = Math.min(wait * 2, 5000)) {
     await new Promise(r => setTimeout(r, wait));
     try {
       await openMatchSocket();
@@ -866,7 +952,7 @@ function quitted(code) {
   if (document.pointerLockElement) document.exitPointerLock();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('btnLeave').disabled = true;
-  sendReport('quit');
+  sendReport('quit', true);   // a beacon: it goes even when the network is what failed
   saveSettings(false);   // the config the engine wrote as it shut down
   ended('Game closed', 'The game has quit. The match goes on without you: reload to join it again, or close this tab.', true);
   closeSoon();
@@ -969,6 +1055,7 @@ let storeOff = false;   // the store refused this page (signed out meanwhile): n
 /** The game has stopped: a title, what happened, and the way on (reload, or back to the start page). */
 function ended(title, text, reload) {
   load.endedTitle = title;
+  report.endedTitle = title;   // the session report says how the page ended
   $('canvas').style.visibility = 'hidden';   // black at once, not the last frame fading
   $('overlay').__html = null;
   $('overlay').innerHTML = `<div class="load"><div class="load-title">${esc(title)}</div>
@@ -1157,9 +1244,11 @@ function summary() {
   const pace = Module.cspace;   // the frame rate cap and the display's measured rate
   report.pace = pace ? { cap: pace.cap || 'display', refreshHz: pace.refreshHz, every: pace.every } : null;
   report.seconds = Math.round(performance.now() / 1000);
+  report.phase = load.phase;   // playing, ended, error...
   if (matchId) {
     const r = match.rtts.slice().sort((a, b) => a - b);
     report.match = { lag: LAG, joinMs: Math.round(match.joinMs), reconnects: match.reconnects, silences: match.silences,
+      drops: match.drops, rejoins: match.rejoins,
       up: match.up, down: match.down, pktUp: match.pktUp, pktDown: match.pktDown, net: hl.netStats(),
       rtt: r.length ? { n: r.length, min: r[0], median: r[r.length >> 1], p95: r[Math.floor(r.length * 0.95)], max: r[r.length - 1] } : null };
   }
@@ -1250,13 +1339,20 @@ hl.cmd = (text) => {
   if (Module._free) Module._free(ptr);
 };
 // The client's signs of network trouble so far (patch 11): prediction corrections and
-// interpolation clamps; the latency checks compare them with a direct player's
+// interpolation clamps; the latency checks compare them with a direct player's. And (patch 29) the
+// times the client was put out of a server it didn't choose to leave: the server disconnected it,
+// or the connection timed out
 hl.netStats = () => {
   const fn = Module._Host_EmscriptenNetStat;
   // not before the engine's runtime starts (its functions abort then: a failed start's report would
   // replace the reason it failed with that)
   if (typeof runtimeInitialized !== 'undefined' && !runtimeInitialized) return null;
-  return fn && !hl.quit ? { predictionErrors: fn(0), clamps: fn(1) } : null;
+  return fn && !hl.quit ? { predictionErrors: fn(0), clamps: fn(1), drops: fn(2) } : null;
+};
+/** Drops so far (patch 29), or -1 when the engine can't say */
+hl.drops = () => {
+  const s = hl.netStats();
+  return s && typeof s.drops === 'number' ? s.drops : -1;
 };
 
 // The map being played: the match's
@@ -1278,6 +1374,7 @@ function watchMap() {
       if (cs === 2 && !inGame) {
         match.inLevel = true;
         match.droppedAt = 0;
+        match.dropsSeen = hl.drops();
       } else if (cs === 1) {
         match.connecting = true;
         match.droppedAt = 0;
@@ -1286,10 +1383,12 @@ function watchMap() {
       } else if (cs === 0 && (match.inLevel || match.connecting)) {
         // Out of the match: its own Disconnect, or the server dropped it (an error, a kick, a
         // timeout). A few seconds first: when the match itself ended, the gateway's reason comes
-        // on the socket (matchOver), which says more
+        // on the socket (matchOver), which says more. A drop the player didn't choose (patch 29
+        // counts them) is never a quit: the page takes the game back in (rejoinSoon)
         if (!match.droppedAt) match.droppedAt = performance.now();
         else if (performance.now() - match.droppedAt > 7000) {
-          if (match.reconnecting) matchOver('Connection lost', 'The connection to the match was lost.', true);
+          const dropped = hl.drops() > (match.dropsSeen || 0);
+          if (match.reconnecting || (match.inLevel && dropped)) rejoinSoon();
           else if (!match.inLevel) matchOver('Could not join', "The match's server turned this player away (it may be full).", true);
           else hl.cmd('quit');
         }
