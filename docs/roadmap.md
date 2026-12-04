@@ -14,6 +14,7 @@ Statuses: **Done**, **In progress**, **Next**, **Planned**, **Idea**, **On hold*
 - [M2 — Playable module](#m2--playable-module)
 - [M3 — Gateway operation](#m3--gateway-operation)
 - [M4 — Release 1.0.0](#m4--release-100)
+- [M5 — Release 1.0.1: bad connections](#m5--release-101-bad-connections)
 - [Later](#later)
 - [Decisions](#decisions)
 
@@ -29,6 +30,7 @@ Statuses: **Done**, **In progress**, **Next**, **Planned**, **Idea**, **On hold*
 | [M2 — Playable module](#m2--playable-module) | Install a module, open a page, host a match, play | Done (2026-12-03) |
 | [M3 — Gateway operation](#m3--gateway-operation) | Passwords, settings, players and testing on every Ignition version | Done (2026-12-03) |
 | [M4 — Release 1.0.0](#m4--release-100) | Signed, tested, documented, out the door | Done (2026-12-03) |
+| [M5 — Release 1.0.1: bad connections](#m5--release-101-bad-connections) | Matches that survive the internet: slow links, stalls and outages | In progress |
 
 ---
 
@@ -107,6 +109,20 @@ well enough to be worth the rest?
 | Install guide and release script | Done | [install.md](install.md) goes in the setup zip; `scripts/package-release` gathers the downloads ([Building](building.md#releases)) |
 | Bots' navigation files on a downloaded release | Done | The gateway makes each map's file itself, once, and keeps it. A bot match on a map not done yet starts without bots and they join when it is, rather than the match freezing for six minutes. Learning every map ahead of time (five or six hours) is an Admin Settings option, off by default ([Deployment](deployment.md#matches)) |
 | Play test, reviews, signed packages | Done | My play test passed: controls, performance, sound and picture. The signed release build, with game code built from its source, passed the version test on all five Ignition versions |
+
+---
+
+## M5 — Release 1.0.1: bad connections
+
+The first match over the real internet, four players on home connections, found the game too
+touchy: a link that stalled for a few seconds could close the game's tab.
+
+| Deliverable | Status | Notes |
+|---|---|---|
+| Stalled connections | Done | The gateway drops packets for a connection that stops taking them, as the game's own UDP would lose them, instead of closing it. Stalls of 12 and 25 s cost a reconnect, not the match |
+| Rejoin after a drop | Done | A player the match dropped (an outage past the 60 s timeout) goes back in by themselves once the link returns, instead of the game quitting. Patch 29 tells a drop from the player's own Disconnect |
+| Joining through an outage | Done | A page that can't reach the gateway keeps trying for two minutes instead of giving up after ten seconds |
+| Release | In progress | Signed, then published |
 
 ---
 

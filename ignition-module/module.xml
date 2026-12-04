@@ -6,7 +6,7 @@
         <description>Counter-Strike 1.6 in the browser, with its matches run on the Ignition gateway</description>
         <vendor>Mike Dillmann (DivCurl)</vendor>
         <vendorName>Mike Dillmann (DivCurl)</vendorName>
-        <version>1.0.0.2026120301</version>
+        <version>1.0.1.2026120400</version>
         <requiredIgnitionVersion>8.3.0</requiredIgnitionVersion>
 
         <requiredFrameworkVersion>8</requiredFrameworkVersion>

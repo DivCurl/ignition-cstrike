@@ -63,7 +63,8 @@ Provided as-is. Please read the [Disclaimer](#disclaimer) before installing.
 1.0.0 is the game in the browser (M0), its server on the gateway (M1) and the module around them
 (M2, M3): the pages, matches with or without bots, players, the admin's settings and tools. The
 game code is built from source by whoever installs the module, never shipped with it (see
-[License](#license)). What's left is a list of ideas. Details in [docs/roadmap.md](docs/roadmap.md).
+[License](#license)). 1.0.1 keeps players in a match through bad connections: a stalled
+link costs a reconnect, and a dropped player goes back in by themselves. What's left is a list of ideas. Details in [docs/roadmap.md](docs/roadmap.md).
 
 ---
 
