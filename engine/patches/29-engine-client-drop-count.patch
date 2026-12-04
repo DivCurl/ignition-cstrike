@@ -1,39 +1,39 @@
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
 --- a/engine/client/cl_main.c
 +++ b/engine/client/cl_main.c
-@@ -62,9 +62,15 @@
- // [1] interpolation clamps (an entity's next update came too late to move it smoothly);
- // on the export list
- int cl_emscripten_netstats[2];
+@@ -1173,10 +1173,26 @@
+ Called after an Host_Error was thrown
+ ================
+ */
++#if XASH_EMSCRIPTEN
 +// ignition-cstrike: times the client left a server it didn't choose to leave (the server
-+// disconnected it, or the connection timed out): which 2 of the net stats, so the page tells a
-+// drop from the game's own Disconnect
++// disconnected it, or the connection timed out), so the page tells a drop from the game's own
++// Disconnect; on the export list
 +static int cl_emscripten_drops;
- int Host_EmscriptenNetStat( int which );
- int Host_EmscriptenNetStat( int which )
- {
-+	if( which == 2 )
-+		return cl_emscripten_drops;
- 	return which >= 0 && which < 2 ? cl_emscripten_netstats[which] : 0;
- }
- 
-@@ -1177,6 +1183,10 @@
++int Host_EmscriptenDrops( void );
++int Host_EmscriptenDrops( void )
++{
++	return cl_emscripten_drops;
++}
++#endif
++
+ void CL_Drop( void )
  {
  	if( !cls.initialized )
  		return;
 +#if XASH_EMSCRIPTEN
 +	if( cls.state != ca_disconnected )
-+		cl_emscripten_drops++; // ignition-cstrike: see Host_EmscriptenNetStat
++		cl_emscripten_drops++;
 +#endif
  	CL_Disconnect();
  }
  
-@@ -3162,6 +3172,9 @@
+@@ -3162,6 +3178,9 @@
  		if( host.realtime - cls.netchan.last_received > cl_timeout.value )
  		{
  			Con_Printf( "\nServer connection timed out.\n" );
 +#if XASH_EMSCRIPTEN
-+			cl_emscripten_drops++; // ignition-cstrike: see Host_EmscriptenNetStat
++			cl_emscripten_drops++; // ignition-cstrike: see Host_EmscriptenDrops
 +#endif
  			CL_Disconnect();
  			return;

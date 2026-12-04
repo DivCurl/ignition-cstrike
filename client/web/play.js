@@ -1347,7 +1347,8 @@ hl.netStats = () => {
   // not before the engine's runtime starts (its functions abort then: a failed start's report would
   // replace the reason it failed with that)
   if (typeof runtimeInitialized !== 'undefined' && !runtimeInitialized) return null;
-  return fn && !hl.quit ? { predictionErrors: fn(0), clamps: fn(1), drops: fn(2) } : null;
+  const drops = Module._Host_EmscriptenDrops;
+  return fn && !hl.quit ? { predictionErrors: fn(0), clamps: fn(1), drops: drops ? drops() : -1 } : null;
 };
 /** Drops so far (patch 29), or -1 when the engine can't say */
 hl.drops = () => {

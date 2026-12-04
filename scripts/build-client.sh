@@ -87,14 +87,15 @@ echo "cs16-client: $(ls -1 "$CS_CLIENT" "$CS_SERVER" "$CS_MENU" | wc -l) modules
 # Cbuf_AddText (the page runs console commands: host_writeconfig for settings sync) and
 # Host_EmscriptenMapName, Host_EmscriptenInGame and Host_EmscriptenWantsMouse (patch 05: the map
 # being played, whether the player is in it and whether the game wants the mouse, for the page) and
-# Host_EmscriptenNetStat (patch 11: prediction corrections and interpolation clamps). exit and
+# Host_EmscriptenNetStat (patch 11: prediction corrections and interpolation clamps) and
+# Host_EmscriptenDrops (patch 29: drops the player didn't choose). exit and
 # __assert_fail are JavaScript library functions the side modules import, kept explicitly. Undefined
 # exports only warn: configure's small test programs are linked with the same flags.
 SIDE="$OUT/engine/ref/gl/libref_gles3compat.wasm $OUT/engine/ref/soft/libref_soft.wasm
   $OUT/engine/3rdparty/mainui/libmenu.wasm $OUT/engine/filesystem/filesystem_stdio.wasm
   $CS_CLIENT $CS_SERVER $CS_MENU"
 # shellcheck disable=SC2086
-{ echo _main; echo _Cbuf_AddText; echo _Host_EmscriptenMapName; echo _Host_EmscriptenInGame; echo _Host_EmscriptenWantsMouse; echo _Host_EmscriptenNetStat; echo _Host_EmscriptenClientState; python -I "$ROOT/scripts/lib/wasm-imports.py" --exports "$OUT/engine/engine/xash.wasm" $SIDE; } > "$OUT/engine-exports.txt"
+{ echo _main; echo _Cbuf_AddText; echo _Host_EmscriptenMapName; echo _Host_EmscriptenInGame; echo _Host_EmscriptenWantsMouse; echo _Host_EmscriptenNetStat; echo _Host_EmscriptenDrops; echo _Host_EmscriptenClientState; python -I "$ROOT/scripts/lib/wasm-imports.py" --exports "$OUT/engine/engine/xash.wasm" $SIDE; } > "$OUT/engine-exports.txt"
 EXPORTS="$(cd "$OUT" && pwd -W 2>/dev/null || pwd)/engine-exports.txt"
 # csdiag.js (stalls and diagnostics) and cspace.js (the frame rate cap) go inside the engine's
 # script: they need the main loop's hooks and timing (emscripten_set_main_loop_timing, kept explicitly)
