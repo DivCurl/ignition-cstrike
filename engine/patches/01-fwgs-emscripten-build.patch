@@ -1,0 +1,153 @@
+diff --git a/engine/wscript b/engine/wscript
+index b02d4334..e025afc3 100644
+--- a/engine/wscript
++++ b/engine/wscript
+@@ -323,12 +323,13 @@ def build(bld):
+ 		if bld.env.DEST_OS == 'emscripten':
+ 			linkflags = ['-sINITIAL_MEMORY=134217728', '-sALLOW_MEMORY_GROWTH=1', '-sSTACK_SIZE=16777216']
+ 
+-			linkflags += ['-sASYNCIFY=1']
++			# ignition-cstrike: no ASYNCIFY; the browser drives the main loop (Host_Main) and
++			# side modules load synchronously from the virtual file system
+ 
++			# ignition-cstrike: game data is optional here; the page mounts it at run time
+ 			node = bld.srcnode.find_node('rodir')
+-			if not node:
+-				bld.fatal('Put game data into rodir folder in source tree root')
+-			linkflags += ['--preload-file', '%s@/rodir' % node.path_from(bld.bldnode)]
++			if node:
++				linkflags += ['--preload-file', '%s@/rodir' % node.path_from(bld.bldnode)]
+ 
+ 		f(source = source,
+ 			target = 'xash',
+diff --git a/scripts/waifulib/c_emscripten.py b/scripts/waifulib/c_emscripten.py
+new file mode 100644
+index 00000000..00ae7eab
+--- /dev/null
++++ b/scripts/waifulib/c_emscripten.py
+@@ -0,0 +1,105 @@
++#!/usr/bin/env python
++# -*- coding: utf-8 vi:ts=4:noexpandtab
++
++from waflib.Tools import ccroot, gcc, gxx
++from waflib.Configure import conf
++from waflib.TaskGen import feature, after_method
++from waflib import Utils
++import os
++
++# ignition-cstrike: the main module's link flags can be replaced, e.g. with MAIN_MODULE=2 and an
++# export list computed from the side modules (scripts/build-client.sh)
++MAIN_LINKFLAGS = os.environ.get('XASH_EM_MAIN_LINKFLAGS', '-sMAIN_MODULE=1').split()
++
++@conf
++def get_emscripten_version(conf, cc):
++	k = conf.get_cc_version(cc, clang=True)
++
++	if '__EMSCRIPTEN__' not in k:
++		conf.fatal('Could not determine the emscripten compiler version')
++
++	conf.env.DEST_OS = 'emscripten'
++	conf.env.DEST_CPU = 'wasm'
++
++@conf
++def find_emcc(conf):
++	cc = conf.find_program(['emcc'], var='CC')
++	conf.get_emscripten_version(cc)
++	conf.env.CC_NAME = 'clang'
++
++@conf
++def find_emxx(conf):
++	cxx = conf.find_program(['em++'], var='CXX')
++	conf.get_emscripten_version(cxx)
++	conf.env.CXX_NAME = 'clang'
++
++@conf
++def gcc_modifier_emscripten(conf):
++	v = conf.env
++
++	conf.env.cshlib_PATTERN = 'lib%s.wasm'
++	conf.env.cprogram_PATTERN = '%s.html'
++
++	conf.env.CFLAGS_cshlib = ['-fPIC', '-sSIDE_MODULE=1']
++	conf.env.CFLAGS_cstlib = ['-fPIC']
++	conf.env.CFLAGS_cprogram = ['-sMAIN_MODULE=1']
++
++	conf.env.LINKFLAGS_cshlib = ['-sSIDE_MODULE=1']
++	conf.env.LINKFLAGS_cprogram = MAIN_LINKFLAGS
++
++@conf
++def gxx_modifier_emscripten(conf):
++	v = conf.env
++
++	conf.env.cxxshlib_PATTERN = 'lib%s.wasm'
++	conf.env.cxxprogram_PATTERN = '%s.html'
++	conf.env.CXXFLAGS_cxxshlib = ['-fPIC', '-sSIDE_MODULE=1']
++	conf.env.CXXFLAGS_cxxstlib = ['-fPIC']
++	conf.env.CXXFLAGS_cxxprogram = ['-sMAIN_MODULE=1']
++
++	conf.env.LINKFLAGS_cxxshlib = ['-sSIDE_MODULE=1']
++	conf.env.LINKFLAGS_cxxprogram = MAIN_LINKFLAGS
++
++@feature('cxxprogram', 'cprogram')
++@after_method('apply_link')
++def apply_indexhtml(self):
++	if self.env.DEST_OS != 'emscripten':
++		return
++
++	tsk = self.link_task
++	node = tsk.outputs[0]
++
++	tsk.outputs.append(node.change_ext('.js'))
++	tsk.outputs.append(node.change_ext('.wasm'))
++
++	if '--preload-file' in getattr(self, 'linkflags', []) + self.env.LINKFLAGS:
++		tsk.outputs.append(node.change_ext('.data'))
++
++	inst_to = getattr(self, 'special_install_path', None)
++	if inst_to:
++		self.add_install_as(install_to=inst_to + '/index.html',
++			install_from=tsk.outputs[0], chmod=Utils.O644, task=tsk)
++
++		self.add_install_files(install_to=inst_to,
++			install_from=tsk.outputs[1:], chmod=Utils.O644, task=tsk)
++
++def configure(conf):
++	if not conf.env.CC:
++		conf.find_emcc()
++		conf.gcc_common_flags()
++		conf.gcc_modifier_platform()
++		conf.cc_load_tools()
++		conf.cc_add_flags()
++		conf.link_add_flags()
++
++	if not conf.env.AR:
++		conf.find_program(['emar'], var='AR')
++		conf.find_ar()
++
++	if not conf.env.CXX:
++		conf.find_emxx()
++		conf.gxx_common_flags()
++		conf.gxx_modifier_platform()
++		conf.cxx_load_tools()
++		conf.cxx_add_flags()
++		conf.link_add_flags()
+diff --git a/scripts/waifulib/xcompile.py b/scripts/waifulib/xcompile.py
+index e5522add..10dc8c5c 100644
+--- a/scripts/waifulib/xcompile.py
++++ b/scripts/waifulib/xcompile.py
+@@ -841,6 +841,15 @@ def configure(conf):
+ 		conf.env.DEST_OS = 'ps4'
+ 		conf.env.DEST_CPU = 'x86_64'
+ 		conf.msg('Selected OpenOrbis toolchain', ps4.toolchain)
++	elif conf.options.EMSCRIPTEN:
++		# Emscripten compiler is just wrapper to clang
++		# But we need to setup platform modifiers, they all are contained inside c_emscripten.py for now
++		# In future, that could be upstreamed to waf itself and this wouldn't be needed
++		# (ignition-cstrike: keep tools already given in the environment, e.g. full paths to
++		# emcc.exe on Windows hosts, where waf can't run the extensionless names)
++		for var, tool in (('CC', 'emcc'), ('CXX', 'em++'), ('AR', 'emar'), ('STRIP', 'emstrip'), ('OBJCOPY', 'llvm-objcopy')):
++			conf.environ.setdefault(var, tool)
++		conf.load('c_emscripten')
+ 	elif conf.options.PSP_OPTS:
+ 		values = conf.options.PSP_OPTS.split(',')
+ 		if len(values) != 3:

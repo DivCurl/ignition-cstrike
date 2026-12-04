@@ -1,0 +1,8 @@
+mainui_cpp (https://github.com/FWGS/mainui_cpp), as cs16-client carries it: the game's menu,
+with the team and buy menus, menu_emscripten_wasm32.wasm. Most of its sources are licensed
+under the GNU General Public License, version 3 or (at your option) any later version, the
+rest under version 2 or any later version (see each file's header; parts are id Software's
+code). It's built with the Half-Life SDK's common/interface.cpp and the SDK's headers, which
+carry Valve's notice and are under the Half Life 1 SDK License (cs16-client.txt), so it's part
+of the game code. Version 3's text is in the module (/system/cstrike/licenses/LICENSE), version
+2's in gpl-2.0.txt. Libraries built into it: MiniUTL and stb_truetype (third-party.txt).

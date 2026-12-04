@@ -1,0 +1,23 @@
+diff --git a/filesystem/searchpath.c b/filesystem/searchpath.c
+--- a/filesystem/searchpath.c
++++ b/filesystem/searchpath.c
+@@ -322,6 +322,10 @@ void FS_AddGameHierarchy( const char *dir, uint flags )
+ 
+ 	Con_Printf( "%s( %s )\n", __func__, dir );
+ 
++	// ignition-cstrike: the game's own HD folder (cstrike_hd) when fs_mount_hd is on (the browser,
++	// by the player's choice; a dedicated server never sets it); never the base's (valve_hd)
++	const qboolean mount_hd = is_game_dir && FBitSet( flags, FS_MOUNT_HD );
++
+ 	// add the common game directory
+ 
+ 	// recursive gamedirs
+@@ -387,7 +391,7 @@ void FS_AddGameHierarchy( const char *dir, uint flags )
+ 	// mounted folders of basedir and falldir, used to hide their maps from the maps list
+ 	const uint mounted_flags = is_game_dir ? 0 : FS_MOUNTED_PATH;
+ 
+-	if( FBitSet( mount_flags, FS_MOUNT_HD ))
++	if( mount_hd )
+ 	{
+ 		Q_snprintf( buf, sizeof( buf ), "%s_hd/", dir );
+ 		FS_AddGameDirectory( buf, flags | mounted_flags );

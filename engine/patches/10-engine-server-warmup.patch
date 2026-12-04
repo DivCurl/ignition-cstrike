@@ -1,0 +1,370 @@
+diff --git a/engine/server/sv_main.c b/engine/server/sv_main.c
+index 985e4388..68f4d033 100644
+--- a/engine/server/sv_main.c
++++ b/engine/server/sv_main.c
+@@ -18,6 +18,12 @@ GNU General Public License for more details.
+ #include "net_encode.h"
+ #include "platform/platform.h"
+ 
++// ignition-cstrike: the warm-up's players (sv_warmup.c)
++#if XASH_HOSTED_LOOP
++void SV_WarmupFrame( void );
++void SV_InitWarmup( void );
++#endif
++
+ // server cvars
+ CVAR_DEFINE_AUTO( sv_lan, "0", 0, "server is a lan server ( no heartbeat, no authentication, no non-class C addresses, 9999.0 rate, etc." );
+ CVAR_DEFINE_AUTO( sv_lan_rate, "20000.0", 0, "rate for lan server" );
+@@ -699,6 +705,11 @@ void Host_ServerFrame( void )
+ 	// read packets from clients
+ 	SV_ReadPackets ();
+ 
++#if XASH_HOSTED_LOOP
++	// ignition-cstrike: the warm-up's players' packets (sv_warmup.c)
++	SV_WarmupFrame();
++#endif
++
+ 	// refresh physic movevars on the client side
+ 	SV_UpdateMovevars ( false );
+ 
+@@ -866,6 +877,9 @@ void SV_Init( void )
+ 	string	versionString;
+ 
+ 	SV_InitHostCommands();
++#if XASH_HOSTED_LOOP
++	SV_InitWarmup();	// ignition-cstrike: ignition_warmup (sv_warmup.c)
++#endif
+ 
+ 	Cvar_Getf( "protocol", FCVAR_READ_ONLY, "displays server protocol version", "%i", PROTOCOL_VERSION );
+ 	Cvar_Get( "suitvolume", "0.25", FCVAR_ARCHIVE, "HEV suit volume" );
+diff --git a/engine/server/sv_warmup.c b/engine/server/sv_warmup.c
+new file mode 100644
+index 00000000..835049ca
+--- /dev/null
++++ b/engine/server/sv_warmup.c
+@@ -0,0 +1,325 @@
++/*
++sv_warmup.c - players that warm up the gateway's game server (ignition-cstrike)
++Copyright (C) 2026 Mike Dillmann (DivCurl)
++
++This program is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++This program is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++*/
++
++#include "common.h"
++#include "server.h"
++#include "net_encode.h"
++#include "crclib.h"
++#include "const.h"
++
++#if XASH_HOSTED_LOOP
++
++/*
++The gateway runs this server's code in the JVM, which compiles it to machine code only once it
++has run for a while: the first players on a freshly started gateway play on code still being
++compiled, and its first minute stutters. "ignition_warmup N" brings N players that do what a
++browser's do, through the same code: a challenge and connect packet, "new", "sendres",
++"spawn" and "begin" as string commands, then a move every frame (delta-coded usercmds with their
++checksum, and the delta the entity updates are compressed against), turning, running, jumping
++and firing, now and then changing weapons, and leaving and joining again after a few seconds.
++Their packets are made here and handed to the netchan and the client message parser as
++received ones; the server's replies go to addresses nobody reads (10.0.9.N). Every packet
++acknowledges everything the server sent, reliable data and fragments included, so its sign-on
++data goes out as it would to a real player. "ignition_warmup 0" ends it and prints a count.
++*/
++
++#define WARMUP_MAX 16
++
++typedef struct
++{
++	netadr_t    adr;
++	int         qport;
++	uint64_t    cookie;
++	sv_client_t *cl;
++	int         stage;     // 0 connect, 1 new, 2 sendres, 3 spawn, 4 begin, 5 playing
++	uint        sequence;  // the next packet's
++	double      next;      // the next step's time
++	double      leave;     // when it leaves (and joins again)
++	double      weapon;    // when it next changes weapons
++	int         weaponIndex;
++	usercmd_t   cmds[3];   // the two before and this frame's
++	float       yaw;
++} warmplayer_t;
++
++static warmplayer_t warm[WARMUP_MAX];
++static int warm_count, warm_joins, warm_moves, warm_rejected;
++
++static const char *warm_weapons[] = { "weapon_9mmhandgun", "weapon_crowbar", "weapon_9mmhandgun", "lastinv" };
++
++/* a packet from the player: its header as a browser's netchan writes it, then the commands */
++static void Warm_Packet( warmplayer_t *p, const char *stringcmd, qboolean move )
++{
++	sv_client_t *cl = p->cl;
++	byte data[1400];
++	sizebuf_t buf, msg;
++
++	MSG_Init( &buf, "WarmupPacket", data, sizeof( data ));
++	p->sequence++;
++	MSG_WriteDword( &buf, (uint)( p->cookie & 0xffffffffu ));
++	MSG_WriteDword( &buf, (uint)( p->cookie >> 32 ));
++	MSG_WriteLong( &buf, p->sequence );
++	// everything the server sent has arrived, its newest reliable message too
++	MSG_WriteLong( &buf, (( cl->netchan.outgoing_sequence - 1 ) & ~( BIT( 30 ) | BIT( 31 )))
++		| ( cl->netchan.reliable_sequence ? BIT( 31 ) : 0 ));
++	MSG_WriteShort( &buf, p->qport );
++
++	if( move )
++	{
++		const usercmd_t nullcmd = { 0 };
++		const usercmd_t *from = &nullcmd;
++		const double t = host.realtime;
++		const int i = p - warm;
++		usercmd_t *c;
++		int key, size;
++
++		p->cmds[0] = p->cmds[1];
++		p->cmds[1] = p->cmds[2];
++		c = &p->cmds[2];
++		memset( c, 0, sizeof( *c ));
++		p->yaw = anglemod( p->yaw + 1.5f + i * 0.25f );
++		c->msec = bound( 1, (int)( host.frametime * 1000.0 + 0.5 ), 50 );
++		c->lerp_msec = 100;
++		c->lightlevel = 128;
++		c->viewangles[YAW] = p->yaw;
++		c->viewangles[PITCH] = 15.0f * sin( t * 0.7 + i );
++		c->forwardmove = fmod( t + i, 3.0 ) < 2.2 ? 320.0f : -200.0f;
++		c->sidemove = 250.0f * sin( t * 1.3 + i );
++		c->buttons = IN_ATTACK | ( c->forwardmove > 0 ? IN_FORWARD : IN_BACK );
++		if( fmod( t + i * 0.37, 2.0 ) < 0.12 )
++			c->buttons |= IN_JUMP;
++		if( fmod( t + i * 0.53, 5.0 ) < 0.6 )
++			c->buttons |= IN_DUCK;
++		if( fmod( t + i * 0.29, 7.0 ) < 0.4 )
++			c->buttons = ( c->buttons & ~IN_ATTACK ) | IN_ATTACK2;
++
++		// as a browser's: the move first (a checksum, packet loss, two backups and the new one),
++		// then the frame the entity updates may be compressed against
++		MSG_BeginClientCmd( &buf, clc_move );
++		key = MSG_GetRealBytesWritten( &buf );
++		MSG_WriteByte( &buf, 0 );
++		MSG_WriteByte( &buf, 0 );
++		MSG_WriteByte( &buf, 2 );
++		MSG_WriteByte( &buf, 1 );
++		for( int k = 0; k < 3; k++ )
++		{
++			MSG_WriteDeltaUsercmd( &buf, from, &p->cmds[k] );
++			from = &p->cmds[k];
++		}
++		size = MSG_GetRealBytesWritten( &buf ) - key - 1;
++		data[key] = CRC32_BlockSequence( &data[key + 1], size, p->sequence );
++
++		MSG_BeginClientCmd( &buf, clc_delta );
++		MSG_WriteByte( &buf, ( cl->netchan.outgoing_sequence - 1 ) & 0xff );
++		warm_moves++;
++	}
++
++	if( stringcmd )
++	{
++		MSG_BeginClientCmd( &buf, clc_stringcmd );
++		MSG_WriteString( &buf, stringcmd );
++	}
++
++	// received, as SV_ReadPackets takes a client's packet
++	MSG_Init( &msg, "ClientPacket", data, MSG_GetNumBytesWritten( &buf ));
++	net_from = p->adr;
++	sv.current_client = cl;
++	if( Netchan_Process( &cl->netchan, &msg ))
++	{
++		if( cl->state != cs_spawned )
++			SetBits( cl->flags, FCL_SEND_NET_MESSAGE );
++		if( cl->frames != NULL && cl->state != cs_zombie )
++		{
++			SV_ExecuteClientMessage( cl, &msg );
++			svgame.globals->frametime = sv.frametime;
++			svgame.globals->time = sv.time;
++		}
++	}
++	else warm_rejected++;
++	sv.current_client = NULL;
++}
++
++/* the connect packet, as a browser's (after its challenge): the server takes it as received */
++static void Warm_Connect( warmplayer_t *p )
++{
++	const int i = p - warm;
++	char protinfo[MAX_INFO_STRING] = "", userinfo[MAX_INFO_STRING] = "";
++	byte data[2048];
++	sizebuf_t buf, msg;
++	qboolean error = false;
++	int challenge = SV_CreateChallenge( p->adr, &error );
++
++	if( error )
++		return;
++
++	Info_SetValueForKeyf( protinfo, "d", sizeof( protinfo ), "%d", INPUT_DEVICE_MOUSE );
++	Info_SetValueForKey( protinfo, "v", XASH_VERSION, sizeof( protinfo ));
++	Info_SetValueForKeyf( protinfo, "b", sizeof( protinfo ), "%d", Q_buildnum( ));
++	Info_SetValueForKey( protinfo, "o", Q_buildos( ), sizeof( protinfo ));
++	Info_SetValueForKey( protinfo, "a", Q_buildarch( ), sizeof( protinfo ));
++	Info_SetValueForKeyf( protinfo, "uuid", sizeof( protinfo ), "%08x%08x%08x%08x", 0x1a2b3c4du, i, i * 7919, 0x5e6f7a8bu );
++	Info_SetValueForKeyf( protinfo, "qport", sizeof( protinfo ), "%d", p->qport );
++	Info_SetValueForKeyf( protinfo, "ext", sizeof( protinfo ), "%d", NET_EXT_SPLITSIZE | NET_EXT_NETCHAN_COOKIE );
++	Info_SetValueForKeyf( protinfo, "cookie", sizeof( protinfo ), "%016"PRIx64, p->cookie );
++
++	Info_SetValueForKeyf( userinfo, "name", sizeof( userinfo ), "Warmup%d", i + 1 );
++	Info_SetValueForKey( userinfo, "model", i & 1 ? "barney" : "gordon", sizeof( userinfo ));
++	Info_SetValueForKeyf( userinfo, "topcolor", sizeof( userinfo ), "%d", 20 * i );
++	Info_SetValueForKeyf( userinfo, "bottomcolor", sizeof( userinfo ), "%d", 255 - 20 * i );
++	Info_SetValueForKey( userinfo, "rate", "25000", sizeof( userinfo ));
++	Info_SetValueForKey( userinfo, "cl_updaterate", "100", sizeof( userinfo ));
++	Info_SetValueForKey( userinfo, "cl_lw", "1", sizeof( userinfo ));
++	Info_SetValueForKey( userinfo, "cl_lc", "1", sizeof( userinfo ));
++	Info_SetValueForKey( userinfo, "cl_dlmax", "1400", sizeof( userinfo ));
++	Info_SetValueForKey( userinfo, "_cl_autowepswitch", "1", sizeof( userinfo ));
++
++	MSG_Init( &buf, "WarmupConnect", data, sizeof( data ));
++	MSG_WriteLong( &buf, -1 );
++	MSG_WriteStringf( &buf, "connect %i %i \"%s\" \"%s\"\n", PROTOCOL_VERSION, challenge, protinfo, userinfo );
++
++	MSG_Init( &msg, "ClientPacket", data, MSG_GetNumBytesWritten( &buf ));
++	net_from = p->adr;
++	SV_ConnectionlessPacket( p->adr, &msg );
++
++	p->cl = NULL;
++	for( int k = 0; k < svs.maxclients; k++ )
++	{
++		sv_client_t *cl = &svs.clients[k];
++
++		if( cl->state >= cs_connected && NET_CompareAdr( cl->netchan.remote_address, p->adr ))
++		{
++			p->cl = cl;
++			break;
++		}
++	}
++}
++
++/* each frame, after the real players' packets: the warm-up players' */
++void SV_WarmupFrame( void );
++void SV_WarmupFrame( void )
++{
++	if( !warm_count || sv.state != ss_active )
++		return;
++
++	for( int i = 0; i < warm_count; i++ )
++	{
++		warmplayer_t *p = &warm[i];
++
++		// dropped (kicked, timed out, or its slot taken): it joins again
++		if( p->cl && ( p->cl->state < cs_connected || !NET_CompareAdr( p->cl->netchan.remote_address, p->adr )))
++		{
++			p->cl = NULL;
++			p->stage = 0;
++		}
++
++		if( host.realtime < p->next )
++			continue;
++
++		switch( p->stage )
++		{
++		case 0:
++			Warm_Connect( p );
++			if( p->cl )
++			{
++				p->stage = 1;
++				p->sequence = 0;
++				memset( p->cmds, 0, sizeof( p->cmds ));
++				warm_joins++;
++			}
++			p->next = host.realtime + ( p->cl ? 0.05 : 1.0 );
++			break;
++		case 1:
++			Warm_Packet( p, "new", false );
++			p->stage = 2;
++			p->next = host.realtime + 0.05;
++			break;
++		case 2:
++			Warm_Packet( p, "sendres", false );
++			p->stage = 3;
++			p->next = host.realtime + 0.05;
++			break;
++		case 3:
++			Warm_Packet( p, va( "spawn %i", svs.spawncount ), false );
++			p->stage = 4;
++			p->next = host.realtime + 0.05;
++			break;
++		case 4:
++			Warm_Packet( p, "begin", false );
++			p->stage = 5;
++			p->leave = host.realtime + 4.0 + i * 0.7;
++			p->weapon = host.realtime + 1.0;
++			break;
++		default:
++			if( host.realtime > p->leave )
++			{
++				Warm_Packet( p, "disconnect", false );
++				p->cl = NULL;
++				p->stage = 0;
++				p->next = host.realtime + 1.2;   // the server takes a connect a second from an address
++			}
++			else if( host.realtime > p->weapon )
++			{
++				Warm_Packet( p, warm_weapons[p->weaponIndex++ & 3], true );
++				p->weapon = host.realtime + 1.0 + ( i & 3 ) * 0.3;
++			}
++			else Warm_Packet( p, NULL, true );
++			break;
++		}
++	}
++}
++
++static void SV_Warmup_f( void )
++{
++	int n = Cmd_Argc( ) > 1 ? Q_atoi( Cmd_Argv( 1 )) : 8;
++
++	if( n <= 0 )
++	{
++		for( int i = 0; i < warm_count; i++ )
++		{
++			if( warm[i].cl && sv.state == ss_active )
++				Warm_Packet( &warm[i], "disconnect", false );
++		}
++		Con_Printf( "ignition_warmup: ended: %d joins, %d moves, %d packets rejected\n", warm_joins, warm_moves, warm_rejected );
++		warm_count = 0;
++		return;
++	}
++
++	if( sv.state != ss_active )
++	{
++		Con_Printf( "ignition_warmup: no map running\n" );
++		return;
++	}
++
++	n = Q_min( n, Q_min( WARMUP_MAX, svs.maxclients ));
++	memset( warm, 0, sizeof( warm ));
++	warm_joins = warm_moves = warm_rejected = 0;
++	for( int i = 0; i < n; i++ )
++	{
++		NET_StringToAdr( va( "10.0.9.%d:27005", i + 1 ), &warm[i].adr );
++		warm[i].qport = 7000 + i;
++		warm[i].cookie = ((uint64_t)COM_RandomLong( 1, 0x7fffffff ) << 32 ) | (uint64_t)COM_RandomLong( 0, 0x7fffffff );
++		warm[i].next = host.realtime + i * 0.2;   // joining one after another
++		warm[i].yaw = i * 45.0f;
++	}
++	warm_count = n;
++	Con_Printf( "ignition_warmup: %d players\n", n );
++}
++
++void SV_InitWarmup( void );
++void SV_InitWarmup( void )
++{
++	Cmd_AddCommand( "ignition_warmup", SV_Warmup_f, "players that join, play and leave, warming up the gateway's game server (0: end)" );
++}
++
++#endif // XASH_HOSTED_LOOP

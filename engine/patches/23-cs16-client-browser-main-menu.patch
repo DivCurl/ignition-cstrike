@@ -1,0 +1,50 @@
+diff --git a/3rdparty/mainui_cpp/menus/Main.cpp b/3rdparty/mainui_cpp/menus/Main.cpp
+index 3f1fa58..05b0cac 100644
+--- a/3rdparty/mainui_cpp/menus/Main.cpp
++++ b/3rdparty/mainui_cpp/menus/Main.cpp
+@@ -263,6 +263,12 @@ void CMenuMain::_Init( void )
+ 	bShowHazardCourse = bTrainMap;
+ 	bShowSaveRestore = !mpOnly || bTrainMap;
+ 
++#ifdef __EMSCRIPTEN__
++	// ignition-cstrike: the browser only joins matches on the gateway: no training map, no saves
++	bShowHazardCourse = false;
++	bShowSaveRestore = false;
++#endif
++
+ 	if ( gMenu.m_gameinfo.gamemode == GAME_SINGLEPLAYER_ONLY )
+ 		multiPlayer.SetGrayed( true );
+ 
+@@ -316,11 +322,18 @@ void CMenuMain::_Init( void )
+ 	if ( bCustomGame )
+ 		AddItem( customGame );
+ 
++#ifndef __EMSCRIPTEN__
+ 	AddItem( readme );
+ 	AddItem( previews );
++#endif
+ 	AddItem( quit );
++#ifndef __EMSCRIPTEN__
++	// ignition-cstrike: in the browser View Readme has nothing to show (a TODO here), Previews
++	// would open a web page, and the corner buttons minimize a window a tab doesn't have; their
++	// images aren't in Steam's copy of the game either
+ 	AddItem( minimizeBtn );
+ 	AddItem( quitButton );
++#endif
+ }
+ 
+ /*
+@@ -348,8 +361,13 @@ void CMenuMain::VidInit( bool connected )
+ 	// let's start calculating positions
+ 	int yoffset = previews_voffset - ygap;
+ 
++#ifdef __EMSCRIPTEN__
++	// ignition-cstrike: no Previews or View Readme, so the list closes up above Quit
++	yoffset = previews_voffset;
++#else
+ 	readme.SetCoord( hoffset, yoffset );
+ 	yoffset -= ygap;
++#endif
+ 
+ 	if( bCustomGame )
+ 	{

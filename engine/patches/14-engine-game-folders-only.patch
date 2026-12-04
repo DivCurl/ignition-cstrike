@@ -1,0 +1,36 @@
+diff --git a/filesystem/searchpath.c b/filesystem/searchpath.c
+index 260dae5a..7d4ec119 100644
+--- a/filesystem/searchpath.c
++++ b/filesystem/searchpath.c
+@@ -314,7 +314,8 @@ FS_AddGameHierarchy
+ void FS_AddGameHierarchy( const char *dir, uint flags )
+ {
+ 	const qboolean is_game_dir = FBitSet( flags, FS_GAMEDIR_PATH );
+-	const uint32_t mount_flags = FBitSet( flags, FS_MOUNT_FLAGS );
++	// ignition-cstrike: never the HD content folders (cstrike_hd, valve_hd): only the game and its base
++	const uint32_t mount_flags = FBitSet( flags, FS_MOUNT_FLAGS & ~FS_MOUNT_HD );
+ 
+ 	if( COM_StringEmptyOrNULL( dir ))
+ 		return;
+@@ -668,6 +669,10 @@ qboolean FS_InitStdio( qboolean unused_set_to_true, const char *rootdir, const c
+ 			if( !FS_SysFolderExists( buf ))
+ 				continue;
+ 
++			// ignition-cstrike: only the game and its base folder; other games beside them are never read
++			if( Q_stricmp( dirs.strings[i], fs_basedir ) && Q_stricmp( dirs.strings[i], fs_gamedir ))
++				continue;
++
+ 			if( FI.games[FI.numgames] == NULL )
+ 				FI.games[FI.numgames] = Mem_Malloc( fs_mempool, sizeof( *FI.games[FI.numgames] ));
+ 
+@@ -691,6 +696,10 @@ qboolean FS_InitStdio( qboolean unused_set_to_true, const char *rootdir, const c
+ 		if( !FS_SysFolderExists( dirs.strings[i] ))
+ 			continue;
+ 
++		// ignition-cstrike: only the game and its base folder, as above
++		if( Q_stricmp( dirs.strings[i], fs_basedir ) && Q_stricmp( dirs.strings[i], fs_gamedir ))
++			continue;
++
+ 		// update gameinfo from rwdir, if it's newer
+ 		// with rodir we should never create new gameinfos anymore,
+ 		// so this only catches possible user changes

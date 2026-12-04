@@ -1,0 +1,43 @@
+diff --git a/3rdparty/mainui/sdk_includes/public/build.h b/3rdparty/mainui/sdk_includes/public/build.h
+index b92c51e..387a513 100644
+--- a/3rdparty/mainui/sdk_includes/public/build.h
++++ b/3rdparty/mainui/sdk_includes/public/build.h
+@@ -89,6 +89,7 @@ Then you can use another oneliner to query all variables:
+ #undef XASH_SUNOS
+ #undef XASH_TERMUX
+ #undef XASH_WASI
++#undef XASH_EMSCRIPTEN
+ #undef XASH_WASM
+ #undef XASH_WIN32
+ #undef XASH_X86
+@@ -142,6 +143,8 @@ Then you can use another oneliner to query all variables:
+ 		#define XASH_NSWITCH 1
+ 	#elif defined __vita__
+ 		#define XASH_PSVITA 1
++	#elif defined __EMSCRIPTEN__ // ignition-cstrike: restored
++		#define XASH_EMSCRIPTEN 1
+ 	#elif defined __wasi__
+ 		#define XASH_WASI 1
+ 	#elif defined __sun__
+diff --git a/3rdparty/mainui/sdk_includes/public/buildenums.h b/3rdparty/mainui/sdk_includes/public/buildenums.h
+index c91f5e6..3a4e77c 100644
+--- a/3rdparty/mainui/sdk_includes/public/buildenums.h
++++ b/3rdparty/mainui/sdk_includes/public/buildenums.h
+@@ -48,7 +48,7 @@ For more information, please refer to <http://unlicense.org/>
+ #define PLATFORM_APPLE      5
+ #define PLATFORM_NETBSD     6
+ #define PLATFORM_OPENBSD    7
+-// reserved
++#define PLATFORM_EMSCRIPTEN 8 // ignition-cstrike: restored
+ #define PLATFORM_DOS4GW     9
+ #define PLATFORM_HAIKU      10
+ #define PLATFORM_SERENITY   11
+@@ -90,6 +90,8 @@ For more information, please refer to <http://unlicense.org/>
+ 	#define XASH_PLATFORM PLATFORM_NSWITCH
+ #elif XASH_PSVITA
+ 	#define XASH_PLATFORM PLATFORM_PSVITA
++#elif XASH_EMSCRIPTEN
++	#define XASH_PLATFORM PLATFORM_EMSCRIPTEN
+ #elif XASH_WASI
+ 	#define XASH_PLATFORM PLATFORM_WASI
+ #elif XASH_SUNOS

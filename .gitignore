@@ -1,0 +1,87 @@
+# Working notes (local only)
+NOTES.md
+
+# Game data: commercial Counter-Strike and Half-Life files can't be redistributed; the user
+# supplies their own copy
+assets/*
+!assets/.gitkeep
+*.wad
+*.WAD
+*.bsp
+*.pak
+*.mdl
+*.spr
+*.wav
+*.mp3
+*.sav
+*.HL1
+*.HL2
+*.HL3
+*.dem
+liblist.gam
+# Packs built from it, a gateway's data folder, and its settings (they hold the player-id key)
+*.pk3
+*.pk3.gz
+user-lib/
+cstrike-settings.properties*
+
+# Toolchain and third-party source (Emscripten, wasi-sdk, Xash3D FWGS, cs16-client), fetched by scripts
+vendor/*
+!vendor/.gitkeep
+
+# Build output (scripts/build-client.sh)
+client/build/
+client/*.log
+client/build-asyncify/
+
+# Spike build output and runs (test data zip holds game data; screenshots, consoles)
+spike/*/build/
+spike/*/runs/
+
+# Page renders for review
+media/mockups/
+media/recordings/
+
+# Module signing: private keystore, its password, chain, and the downloaded module-signer tool
+ignition-module/signing/*.p12
+ignition-module/signing/*.pfx
+ignition-module/signing/*.jks
+ignition-module/signing/*.p7b
+ignition-module/signing/*.pem
+ignition-module/signing/*.password
+ignition-module/signing/tools/
+
+# Module build output
+ignition-module/build/
+ignition-module/**/target/
+ignition-module/**/target-demo/
+
+# The owner's logo images (the module doesn't use them: its emblem is media/emblem.svg)
+media/logos/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# Game server build output and test runs (scripts/build-server.sh, ServerMain)
+server/build/
+# The game code, assembled from both builds (scripts/lib/game-code.py)
+/build/
+server/build-*/
+server/run/
+server/classpath.txt
+ignition-module/server/cp.txt
+
+# Release downloads (scripts/package-release)
+release/
+
+# Screenshots and the gameplay clip (they show Valve's game content; published as GitHub
+# attachments, not kept in the repository)
+media/showcase/
+
+# Test helper build output
+spike/game-tags/target/

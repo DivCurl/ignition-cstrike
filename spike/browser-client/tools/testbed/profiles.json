@@ -1,0 +1,86 @@
+{
+  "version": 2,
+  "about": "The test bed's profiles (spike/browser-client/tools/Testbed.java, scripts/setup-ignition-container --profile, scripts/gateway-limits). The player's CPU is set from published single-thread and browser scores, with Chrome on the test machine's faster cores; the gateway from Inductive Automation's sizing guide. See docs/building.md, \"Testing on an average machine\"",
+  "profiles": {
+    "average": {
+      "label": "average v2",
+      "player": {
+        "machine": "An ordinary office laptop of the last few years: a 15 W Core i5 or Ryzen 5 (i5-1235U, Ryzen 5 7530U class) on a balanced power plan, Intel Xe or UHD graphics, a 1920x1080 60 Hz screen",
+        "cpuThrottle": 1.5,
+        "gpu": "integrated",
+        "displayHz": 60,
+        "window": [1920, 1080]
+      },
+      "network": "lan",
+      "gateway": {
+        "machine": "A small gateway VM as Inductive Automation sizes one: 4 vCPUs (hyperthreads of a 2.4-3.2 GHz Xeon) and 8 GB",
+        "cpus": 2,
+        "memory": "8g",
+        "heapMB": 4096,
+        "singleThreadFactor": 2.5
+      }
+    },
+    "low": {
+      "label": "low v2",
+      "player": {
+        "machine": "A budget or older machine still common on plant floors: an Intel N100 or an 8th-gen Core i5 (i5-8265U class) with UHD graphics, on a 1366x768 60 Hz screen",
+        "cpuThrottle": 2.5,
+        "gpu": "integrated",
+        "displayHz": 60,
+        "window": [1366, 768]
+      },
+      "network": "lan",
+      "gateway": {
+        "machine": "Inductive Automation's stated minimum: a dual-core server with 4 GB",
+        "cpus": 1,
+        "memory": "4g",
+        "heapMB": 2048,
+        "singleThreadFactor": 2.5
+      }
+    },
+    "full": {
+      "label": "full v2",
+      "player": {
+        "machine": "The test machine unthrottled, on its own GPU at headless Chrome's own frame rate: a baseline, not a player",
+        "cpuThrottle": 1,
+        "gpu": "default",
+        "displayHz": 0,
+        "window": [1920, 1080]
+      },
+      "network": "lan",
+      "gateway": {
+        "machine": "No limits",
+        "cpus": 0,
+        "memory": "0",
+        "heapMB": 0,
+        "singleThreadFactor": 1
+      }
+    }
+  },
+  "networks": {
+    "none": {
+      "about": "No emulation"
+    },
+    "lan": {
+      "about": "A wired plant or office LAN: no emulation. A test gateway on the same machine is as close as a LAN, and Chrome's emulation would add about 30 ms to every WebSocket message"
+    },
+    "wifi": {
+      "about": "Plant or office Wi-Fi: 30 Mbit/s, 10 ms round trip, emulated by Chrome. For page and game data loads: Chrome delays WebSocket messages by rules of its own, so a match's latency goes through the play page's lag= instead",
+      "latencyMs": 10,
+      "downMbps": 30,
+      "upMbps": 15
+    },
+    "vpn": {
+      "about": "From home over a corporate VPN: 20 Mbit/s down, 5 up, 50 ms round trip, emulated by Chrome. For page and game data loads, as wifi",
+      "latencyMs": 50,
+      "downMbps": 20,
+      "upMbps": 5
+    }
+  },
+  "gpus": {
+    "integrated": "The CPU's own integrated GPU (an AMD Radeon(TM) Graphics; CS_TESTBED_ADAPTER for another), found by its LUID: ANGLE on D3D11",
+    "default": "Windows' default adapter: ANGLE on D3D11",
+    "swiftshader": "SwiftShader, Chrome's software rasterizer: far slower than any real GPU",
+    "keep": "Whatever the driver chose"
+  }
+}

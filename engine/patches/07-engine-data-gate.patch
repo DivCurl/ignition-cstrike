@@ -1,0 +1,169 @@
+diff --git a/engine/server/server.h b/engine/server/server.h
+index d61e51bd..2eeaf1e7 100644
+--- a/engine/server/server.h
++++ b/engine/server/server.h
+@@ -580,6 +580,13 @@ static inline qboolean SV_IsPlayerIndex( int idx )
+ // sv_cmds.c
+ //
+ void SV_InitHostCommands( void );
++#if XASH_EMSCRIPTEN
++qboolean SV_DataReady( const char *kind, const char *name, const char *retry );
++qboolean SV_DataKnown( const char *map );
++#else
++#define SV_DataReady( kind, name, retry ) true
++#define SV_DataKnown( map ) false
++#endif
+ 
+ //
+ // sv_custom.c
+diff --git a/engine/server/sv_cmds.c b/engine/server/sv_cmds.c
+index 3ef023f9..30c1965c 100644
+--- a/engine/server/sv_cmds.c
++++ b/engine/server/sv_cmds.c
+@@ -16,6 +16,62 @@ GNU General Public License for more details.
+ #include "common.h"
+ #include "server.h"
+ 
++#if XASH_EMSCRIPTEN
++#include <emscripten.h>
++
++/*
++=================
++SV_DataReady
++
++In the browser, the page fetches the game data in packs while the game runs (Ignition Counter-Strike).
++Asks it whether a map's data ("map", map name) or a saved game's ("save", path of the .sav) is
++there. When it isn't, the page fetches it and runs the command `retry` again; a game that's
++running is paused until then.
++=================
++*/
++EM_JS( int, SV_EmscriptenDataReady, ( const char *kind, const char *name, const char *retry ), {
++	if( !Module.hlDataReady ) return 1;
++	return Module.hlDataReady( UTF8ToString( kind ), UTF8ToString( name ), UTF8ToString( retry )) ? 1 : 0;
++});
++
++EM_JS( int, SV_EmscriptenDataKnown, ( const char *map ), {
++	return Module.hlDataKnown && Module.hlDataKnown( UTF8ToString( map )) ? 1 : 0;
++});
++
++qboolean SV_DataReady( const char *kind, const char *name, const char *retry )
++{
++	static int paused_spawncount = -1;	// a wait paused this level until the data is in
++
++	if( SV_EmscriptenDataReady( kind, name, retry ))
++	{
++		if( paused_spawncount == svs.spawncount && sv.state == ss_active && sv.paused )
++			SV_TogglePause( NULL );
++		paused_spawncount = -1;
++		return true;
++	}
++
++	// hold the running game (a level change would replace the wait, a monster attack the player)
++	if( sv.state == ss_active && svs.maxclients == 1 && !sv.paused )
++	{
++		SV_TogglePause( NULL );
++		paused_spawncount = svs.spawncount;
++	}
++	return false;
++}
++
++/*
++=================
++SV_DataKnown
++
++Whether the page can fetch a map that isn't here yet (the menu lists saves made on it as usual)
++=================
++*/
++qboolean SV_DataKnown( const char *map )
++{
++	return SV_EmscriptenDataKnown( map ) ? true : false;
++}
++#endif // XASH_EMSCRIPTEN
++
+ /*
+ =================
+ SV_ClientPrintf
+@@ -208,6 +264,9 @@ static void SV_Map_f( void )
+ 	Q_strncpy( mapname, Cmd_Argv( 1 ), sizeof( mapname ));
+ 	COM_StripExtension( mapname );
+ 
++	if( !SV_DataReady( "map", mapname, va( "map \"%s\"", mapname )))
++		return;
++
+ 	if( !SV_ValidateMap( mapname ))
+ 		return;
+ 
+@@ -357,9 +416,15 @@ SV_NewGame_f
+ static void SV_NewGame_f( void )
+ {
+ 	if( Cmd_Argc() == 1 )
+-		COM_NewGame( GI->startmap );
++	{
++		if( SV_DataReady( "map", GI->startmap, "newgame" ))
++			COM_NewGame( GI->startmap );
++	}
+ 	else if( Cmd_Argc() == 2 )
+-		COM_NewGame( Cmd_Argv( 1 ));
++	{
++		if( SV_DataReady( "map", Cmd_Argv( 1 ), va( "newgame \"%s\"", Cmd_Argv( 1 ))))
++			COM_NewGame( Cmd_Argv( 1 ));
++	}
+ 	else
+ 		Con_Printf( S_USAGE "newgame\n" );
+ }
+@@ -384,7 +449,8 @@ static void SV_HazardCourse_f( void )
+ 		Cbuf_AddTextf( "wait; movie %s\n", GI->trainmap );
+ 		Host_EndGame( true, DEFAULT_ENDGAME_MESSAGE );
+ 	}
+-	else COM_NewGame( GI->trainmap );
++	else if( SV_DataReady( "map", GI->trainmap, "hazardcourse" ))
++		COM_NewGame( GI->trainmap );
+ }
+ 
+ /*
+@@ -404,6 +470,8 @@ static void SV_Load_f( void )
+ 	}
+ 
+ 	Q_snprintf( path, sizeof( path ), DEFAULT_SAVE_DIRECTORY "%s.sav", Cmd_Argv( 1 ));
++	if( !SV_DataReady( "save", path, va( "load \"%s\"", Cmd_Argv( 1 ))))
++		return;
+ 	SV_LoadGame( path );
+ }
+ 
+@@ -521,6 +589,9 @@ static void SV_Reload_f( void )
+ 	if( GameState->nextstate != STATE_RUNFRAME )
+ 		return;
+ 
++	if( SV_GetLatestSave( ) && !SV_DataReady( "save", SV_GetLatestSave( ), "reload" ))
++		return;
++
+ 	if( !SV_LoadGame( SV_GetLatestSave( )))
+ 		COM_LoadLevel( sv_hostmap.string, false );
+ }
+diff --git a/engine/server/sv_game.c b/engine/server/sv_game.c
+index d4f09152..4f71a634 100644
+--- a/engine/server/sv_game.c
++++ b/engine/server/sv_game.c
+@@ -721,6 +721,9 @@ void SV_QueueChangeLevel( const char *level, const char *landname )
+ 	if( !COM_StringEmptyOrNULL( landname ))
+ 		smooth = true;
+ 
++	if( !SV_DataReady( "map", mapname, smooth ? va( "changelevel2 \"%s\" \"%s\"", mapname, landname ) : va( "changelevel \"%s\"", mapname )))
++		return;
++
+ 	flags = SV_MapIsValid( mapname, landname );
+ 
+ 	if( FBitSet( flags, MAP_INVALID_VERSION ))
+diff --git a/engine/server/sv_save.c b/engine/server/sv_save.c
+index 68347b24..b13926cf 100644
+--- a/engine/server/sv_save.c
++++ b/engine/server/sv_save.c
+@@ -2473,7 +2473,7 @@ int GAME_EXPORT SV_GetSaveComment( const char *savename, char *comment )
+ 			return 0;
+ 		}
+ 
+-		if( !FBitSet( flags, MAP_IS_EXIST ))
++		if( !FBitSet( flags, MAP_IS_EXIST ) && !SV_DataKnown( mapName ))
+ 		{
+ 			Q_snprintf( comment, MAX_STRING, "<map %s is missed>", mapName );
+ 			return 0;

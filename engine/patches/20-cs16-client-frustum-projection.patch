@@ -1,0 +1,16 @@
+diff --git a/cl_dll/particleman/CFrustum.cpp b/cl_dll/particleman/CFrustum.cpp
+index fcf11f6..2ed960e 100644
+--- a/cl_dll/particleman/CFrustum.cpp
++++ b/cl_dll/particleman/CFrustum.cpp
+@@ -16,8 +16,10 @@
+ //The triangle API uses OpenGL constants for certain functions.
+ #include "windows_lean.h"
+ 
++// ignition-cstrike: GL_PROJECTION_MATRIX is 0x0BA7 (0x0BA1 is GL_NORMALIZE). With the wrong value
++// the frustum was built from an unset matrix, and WebGL refuses the query (GL_INVALID_ENUM) every frame
+ #ifndef GL_PROJECTION_MATRIX
+-#define GL_PROJECTION_MATRIX 0x0BA1
++#define GL_PROJECTION_MATRIX 0x0BA7
+ #endif
+ #ifndef GL_MODELVIEW_MATRIX
+ #define GL_MODELVIEW_MATRIX 0x0BA6

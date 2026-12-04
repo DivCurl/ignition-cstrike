@@ -1,0 +1,343 @@
+// BotProfile.db for the game's own bots (ReGameDLL_CS), written for Ignition Counter-Strike.
+// Copyright (C) 2026 Mike Dillmann (DivCurl); GNU General Public License v3 or later.
+//
+// The bots' personalities: Default, then templates (skill by difficulty, weapons by style), then
+// each bot, named once per difficulty (a match plays at one difficulty, bot_difficulty 0 to 3).
+// No voice banks or custom skins: the bots don't talk.
+
+Default
+	Skill = 50
+	Aggression = 50
+	ReactionTime = 0.3
+	AttackDelay = 0
+	Teamwork = 70
+	WeaponPreference = none
+	Cost = 0
+	Difficulty = NORMAL
+	VoicePitch = 100
+	Skin = 0
+End
+
+Template Rifle
+	WeaponPreference = m4a1
+	WeaponPreference = ak47
+	WeaponPreference = famas
+	WeaponPreference = galil
+	WeaponPreference = mp5
+End
+
+Template Sniper
+	WeaponPreference = awp
+	WeaponPreference = scout
+	WeaponPreference = m4a1
+	WeaponPreference = ak47
+	WeaponPreference = mp5
+End
+
+Template Smg
+	WeaponPreference = p90
+	WeaponPreference = mp5
+	WeaponPreference = ump45
+	WeaponPreference = m4a1
+	WeaponPreference = ak47
+End
+
+Template Shotgun
+	WeaponPreference = xm1014
+	WeaponPreference = m3
+	WeaponPreference = m4a1
+	WeaponPreference = ak47
+	WeaponPreference = mp5
+End
+
+Template Easy
+	Skill = 10
+	Aggression = 20
+	ReactionTime = 0.6
+	AttackDelay = 1.4
+	Difficulty = EASY
+End
+
+Template Normal
+	Skill = 45
+	Aggression = 45
+	ReactionTime = 0.4
+	AttackDelay = 0.6
+	Difficulty = NORMAL
+End
+
+Template Hard
+	Skill = 70
+	Aggression = 70
+	ReactionTime = 0.3
+	AttackDelay = 0.2
+	Difficulty = HARD
+End
+
+Template Expert
+	Skill = 90
+	Aggression = 85
+	ReactionTime = 0.2
+	AttackDelay = 0.0
+	Difficulty = EXPERT
+End
+
+Easy+Rifle Alpha
+End
+Easy+Rifle Bravo
+End
+Easy+Rifle Charlie
+End
+Easy+Smg Delta
+End
+Easy+Rifle Echo
+End
+Easy+Sniper Foxtrot
+End
+Easy+Rifle Golf
+End
+Easy+Shotgun Hotel
+End
+Easy+Rifle India
+End
+Easy+Rifle Juliet
+End
+Easy+Rifle Kilo
+End
+Easy+Smg Lima
+End
+Easy+Rifle Nova
+End
+Easy+Sniper Oscar
+End
+Easy+Rifle Papa
+End
+Easy+Shotgun Quebec
+End
+Easy+Rifle Romeo
+End
+Easy+Rifle Sierra
+End
+Easy+Rifle Tango
+End
+Easy+Smg Uniform
+End
+Easy+Rifle Victor
+End
+Easy+Sniper Whiskey
+End
+Easy+Rifle Xray
+End
+Easy+Shotgun Yankee
+End
+Easy+Rifle Zulu
+End
+Easy+Rifle Anchor
+End
+Easy+Rifle Badger
+End
+Easy+Smg Cobalt
+End
+Easy+Rifle Dingo
+End
+Easy+Sniper Ember
+End
+Easy+Rifle Falcon
+End
+Easy+Shotgun Granite
+End
+
+Normal+Rifle Alpha
+End
+Normal+Rifle Bravo
+End
+Normal+Rifle Charlie
+End
+Normal+Smg Delta
+End
+Normal+Rifle Echo
+End
+Normal+Sniper Foxtrot
+End
+Normal+Rifle Golf
+End
+Normal+Shotgun Hotel
+End
+Normal+Rifle India
+End
+Normal+Rifle Juliet
+End
+Normal+Rifle Kilo
+End
+Normal+Smg Lima
+End
+Normal+Rifle Nova
+End
+Normal+Sniper Oscar
+End
+Normal+Rifle Papa
+End
+Normal+Shotgun Quebec
+End
+Normal+Rifle Romeo
+End
+Normal+Rifle Sierra
+End
+Normal+Rifle Tango
+End
+Normal+Smg Uniform
+End
+Normal+Rifle Victor
+End
+Normal+Sniper Whiskey
+End
+Normal+Rifle Xray
+End
+Normal+Shotgun Yankee
+End
+Normal+Rifle Zulu
+End
+Normal+Rifle Anchor
+End
+Normal+Rifle Badger
+End
+Normal+Smg Cobalt
+End
+Normal+Rifle Dingo
+End
+Normal+Sniper Ember
+End
+Normal+Rifle Falcon
+End
+Normal+Shotgun Granite
+End
+
+Hard+Rifle Alpha
+End
+Hard+Rifle Bravo
+End
+Hard+Rifle Charlie
+End
+Hard+Smg Delta
+End
+Hard+Rifle Echo
+End
+Hard+Sniper Foxtrot
+End
+Hard+Rifle Golf
+End
+Hard+Shotgun Hotel
+End
+Hard+Rifle India
+End
+Hard+Rifle Juliet
+End
+Hard+Rifle Kilo
+End
+Hard+Smg Lima
+End
+Hard+Rifle Nova
+End
+Hard+Sniper Oscar
+End
+Hard+Rifle Papa
+End
+Hard+Shotgun Quebec
+End
+Hard+Rifle Romeo
+End
+Hard+Rifle Sierra
+End
+Hard+Rifle Tango
+End
+Hard+Smg Uniform
+End
+Hard+Rifle Victor
+End
+Hard+Sniper Whiskey
+End
+Hard+Rifle Xray
+End
+Hard+Shotgun Yankee
+End
+Hard+Rifle Zulu
+End
+Hard+Rifle Anchor
+End
+Hard+Rifle Badger
+End
+Hard+Smg Cobalt
+End
+Hard+Rifle Dingo
+End
+Hard+Sniper Ember
+End
+Hard+Rifle Falcon
+End
+Hard+Shotgun Granite
+End
+
+Expert+Rifle Alpha
+End
+Expert+Rifle Bravo
+End
+Expert+Rifle Charlie
+End
+Expert+Smg Delta
+End
+Expert+Rifle Echo
+End
+Expert+Sniper Foxtrot
+End
+Expert+Rifle Golf
+End
+Expert+Shotgun Hotel
+End
+Expert+Rifle India
+End
+Expert+Rifle Juliet
+End
+Expert+Rifle Kilo
+End
+Expert+Smg Lima
+End
+Expert+Rifle Nova
+End
+Expert+Sniper Oscar
+End
+Expert+Rifle Papa
+End
+Expert+Shotgun Quebec
+End
+Expert+Rifle Romeo
+End
+Expert+Rifle Sierra
+End
+Expert+Rifle Tango
+End
+Expert+Smg Uniform
+End
+Expert+Rifle Victor
+End
+Expert+Sniper Whiskey
+End
+Expert+Rifle Xray
+End
+Expert+Shotgun Yankee
+End
+Expert+Rifle Zulu
+End
+Expert+Rifle Anchor
+End
+Expert+Rifle Badger
+End
+Expert+Smg Cobalt
+End
+Expert+Rifle Dingo
+End
+Expert+Sniper Ember
+End
+Expert+Rifle Falcon
+End
+Expert+Shotgun Granite
+End

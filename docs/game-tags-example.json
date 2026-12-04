@@ -1,0 +1,48 @@
+{
+  "tags": [
+    {
+      "name": "Totals",
+      "tagType": "Folder",
+      "tags": [
+        {
+          "name": "BombPlanted",
+          "tagType": "AtomicTag",
+          "alarms": [
+            {
+              "name": "Game Bomb Planted",
+              "mode": "Equality",
+              "setpointA": 1.0,
+              "priority": "Diagnostic",
+              "ackMode": "Auto",
+              "displayPath": "Game (not plant): Counter-Strike bomb planted"
+            }
+          ]
+        },
+        {
+          "name": "KillsLast10s",
+          "tagType": "AtomicTag",
+          "alarms": [
+            {
+              "name": "Game Kill Streak",
+              "mode": "AboveValue",
+              "setpointA": 5.0,
+              "priority": "Diagnostic",
+              "ackMode": "Auto",
+              "displayPath": "Game (not plant): Counter-Strike kill streak"
+            }
+          ]
+        },
+        {
+          "name": "RoundsPlayed",
+          "tagType": "AtomicTag",
+          "eventScripts": [
+            {
+              "eventid": "valueChanged",
+              "script": "\tif not initialChange:\n\t\tsystem.util.getLogger(\"GameCStrike\").info(\"Round over: %s\" % system.tag.readBlocking([\"[GameCStrike]Totals/LastEvent\"])[0].value)"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

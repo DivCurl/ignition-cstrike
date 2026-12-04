@@ -1,0 +1,291 @@
+diff --git a/engine/common/net_ws_private.h b/engine/common/net_ws_private.h
+index 6af7e3d4..0bfef241 100644
+--- a/engine/common/net_ws_private.h
++++ b/engine/common/net_ws_private.h
+@@ -24,6 +24,10 @@ static const struct in6_addr in6addr_any;
+ #else
+ #include "platform/posix/net.h"
+ #endif
++#if XASH_EMSCRIPTEN
++// ignition-cstrike: UDP over the play page's WebSocket (platform/emscripten/net_browser.c)
++#include "platform/emscripten/net_browser.h"
++#endif
+ 
+ 
+ //
+diff --git a/engine/platform/emscripten/net_browser.c b/engine/platform/emscripten/net_browser.c
+new file mode 100644
+index 00000000..a79ecbde
+--- /dev/null
++++ b/engine/platform/emscripten/net_browser.c
+@@ -0,0 +1,196 @@
++/*
++net_browser.c - ignition-cstrike: UDP over the play page's WebSocket
++Copyright (C) 2026 Mike Dillmann (DivCurl)
++
++This program is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++This program is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++*/
++
++// A browser has no UDP. The engine's network sources (net_ws.c and the others that include
++// net_ws_private.h) call these instead of the socket functions (net_browser.h renames them): a UDP
++// socket is the play page's WebSocket to the gateway's match (Module.hlNet in play.js), which
++// carries each packet as one binary message. The match is a network of its own: the server is
++// 10.0.0.1:27015. Without a match (single-player), packets go nowhere and none arrive. TCP (the
++// HTTP client, the remote console) is refused.
++
++#define NET_BROWSER_IMPL   // the real close and fcntl here, for files
++#include <emscripten.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <stdarg.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <sys/select.h>
++#include <netinet/in.h>
++#include <unistd.h>
++#include "net_browser.h"
++
++// Module.hlNet: { send(ip, port, bytes) -> length or -1, recv() -> { ip, port, data } or null }
++EM_JS( int, NET_BrowserSend, ( unsigned ip, int port, const void *data, int len ), {
++	if( !Module.hlNet ) return -1;
++	return Module.hlNet.send( ip >>> 0, port, HEAPU8.subarray( data, data + len ));
++});
++
++EM_JS( int, NET_BrowserRecv, ( void *buf, int max, unsigned *ip, int *port ), {
++	var p = Module.hlNet ? Module.hlNet.recv() : null;
++	if( !p ) return -1;
++	var n = Math.min( p.data.length, max );
++	HEAPU8.set( p.data.subarray( 0, n ), buf );
++	HEAP32[ip >> 2] = p.ip;
++	HEAP32[port >> 2] = p.port;
++	return n;
++});
++
++// Socket numbers well above Emscripten's file descriptors
++#define SOCK_BASE 0x4000
++#define MAX_SOCKS 4
++static struct { int used, port; } socks[MAX_SOCKS];
++static int next_port = 27005;
++
++static int sock_index( int fd )
++{
++	int i = fd - SOCK_BASE;
++	return i >= 0 && i < MAX_SOCKS && socks[i].used ? i : -1;
++}
++
++int ignition_socket( int domain, int type, int protocol )
++{
++	(void)protocol;
++	if( domain != AF_INET ) { errno = EAFNOSUPPORT; return -1; }
++	if(( type & 0xff ) != SOCK_DGRAM ) { errno = EPROTONOSUPPORT; return -1; }
++	for( int i = 0; i < MAX_SOCKS; i++ )
++	{
++		if( !socks[i].used )
++		{
++			socks[i].used = 1;
++			socks[i].port = 0;
++			return SOCK_BASE + i;
++		}
++	}
++	errno = EMFILE;
++	return -1;
++}
++
++int ignition_bind( int fd, const struct sockaddr *addr, socklen_t len )
++{
++	int i = sock_index( fd );
++	if( i < 0 ) { errno = EBADF; return -1; }
++	if( len < (socklen_t)sizeof( struct sockaddr_in ) || addr->sa_family != AF_INET ) { errno = EAFNOSUPPORT; return -1; }
++	int port = ntohs( ((const struct sockaddr_in *)addr)->sin_port );
++	socks[i].port = port ? port : next_port++;
++	return 0;
++}
++
++ssize_t ignition_sendto( int fd, const void *buf, size_t len, int flags, const struct sockaddr *to, socklen_t tolen )
++{
++	(void)flags;
++	if( sock_index( fd ) < 0 ) { errno = EBADF; return -1; }
++	if( !to || tolen < (socklen_t)sizeof( struct sockaddr_in ) || to->sa_family != AF_INET ) { errno = EAFNOSUPPORT; return -1; }
++	const struct sockaddr_in *in = (const struct sockaddr_in *)to;
++	int n = NET_BrowserSend( ntohl( in->sin_addr.s_addr ), ntohs( in->sin_port ), buf, (int)len );
++	return n < 0 ? (ssize_t)len : n;   // no match: the packet is lost, as UDP's may be
++}
++
++ssize_t ignition_recvfrom( int fd, void *buf, size_t len, int flags, struct sockaddr *from, socklen_t *fromlen )
++{
++	(void)flags;
++	if( sock_index( fd ) < 0 ) { errno = EBADF; return -1; }
++	unsigned ip = 0;
++	int port = 0;
++	int n = NET_BrowserRecv( buf, (int)len, &ip, &port );
++	if( n < 0 ) { errno = EWOULDBLOCK; return -1; }
++	if( from && fromlen && *fromlen >= (socklen_t)sizeof( struct sockaddr_in ))
++	{
++		struct sockaddr_in *in = (struct sockaddr_in *)from;
++		memset( in, 0, sizeof( *in ));
++		in->sin_family = AF_INET;
++		in->sin_port = htons( (unsigned short)port );
++		in->sin_addr.s_addr = htonl( ip );
++		*fromlen = sizeof( *in );
++	}
++	return n;
++}
++
++int ignition_getsockname( int fd, struct sockaddr *addr, socklen_t *len )
++{
++	int i = sock_index( fd );
++	if( i < 0 ) { errno = EBADF; return -1; }
++	if( !addr || !len || *len < (socklen_t)sizeof( struct sockaddr_in )) { errno = EINVAL; return -1; }
++	struct sockaddr_in *in = (struct sockaddr_in *)addr;
++	memset( in, 0, sizeof( *in ));
++	in->sin_family = AF_INET;
++	in->sin_port = htons( (unsigned short)socks[i].port );
++	*len = sizeof( *in );
++	return 0;
++}
++
++int ignition_setsockopt( int fd, int level, int name, const void *value, socklen_t len )
++{
++	(void)level; (void)name; (void)value; (void)len;
++	if( sock_index( fd ) < 0 ) { errno = EBADF; return -1; }
++	return 0;
++}
++
++int ignition_getsockopt( int fd, int level, int name, void *value, socklen_t *len )
++{
++	(void)level; (void)name;
++	if( sock_index( fd ) < 0 ) { errno = EBADF; return -1; }
++	if( value && len && *len >= (socklen_t)sizeof( int )) { *(int *)value = 0; *len = sizeof( int ); }
++	return 0;
++}
++
++int ignition_ioctl( int fd, int request, ... )
++{
++	(void)request;
++	if( sock_index( fd ) < 0 ) { errno = ENOTTY; return -1; }
++	return 0;	// FIONBIO: non-blocking already
++}
++
++int ignition_fcntl( int fd, int cmd, ... )
++{
++	if( sock_index( fd ) >= 0 )
++		return cmd == F_GETFL ? O_RDWR | O_NONBLOCK : 0;
++	va_list ap;
++	va_start( ap, cmd );
++	int arg = va_arg( ap, int );
++	va_end( ap );
++	return fcntl( fd, cmd, arg );	// a file: libc's (this file isn't renamed)
++}
++
++int ignition_close( int fd )
++{
++	int i = sock_index( fd );
++	if( i < 0 )
++		return close( fd );
++	socks[i].used = 0;
++	return 0;
++}
++
++int ignition_connect( int fd, const struct sockaddr *addr, socklen_t len ) { (void)fd; (void)addr; (void)len; errno = ENETUNREACH; return -1; }
++int ignition_listen( int fd, int backlog ) { (void)fd; (void)backlog; errno = EOPNOTSUPP; return -1; }
++int ignition_accept( int fd, struct sockaddr *addr, socklen_t *len ) { (void)fd; (void)addr; (void)len; errno = EOPNOTSUPP; return -1; }
++ssize_t ignition_send( int fd, const void *buf, size_t len, int flags ) { (void)fd; (void)buf; (void)len; (void)flags; errno = ENOTCONN; return -1; }
++ssize_t ignition_recv( int fd, void *buf, size_t len, int flags ) { (void)fd; (void)buf; (void)len; (void)flags; errno = ENOTCONN; return -1; }
++
++int ignition_select( int n, fd_set *r, fd_set *w, fd_set *e, struct timeval *t )
++{
++	(void)n; (void)t;
++	if( r ) FD_ZERO( r );
++	if( w ) FD_ZERO( w );
++	if( e ) FD_ZERO( e );
++	return 0;
++}
++
++int ignition_gethostname( char *name, size_t len )
++{
++	if( len < 10 ) { errno = ENAMETOOLONG; return -1; }
++	strcpy( name, "localhost" );
++	return 0;
++}
+diff --git a/engine/platform/emscripten/net_browser.h b/engine/platform/emscripten/net_browser.h
+new file mode 100644
+index 00000000..47ac1d51
+--- /dev/null
++++ b/engine/platform/emscripten/net_browser.h
+@@ -0,0 +1,68 @@
++/*
++net_browser.h - ignition-cstrike: the network sources' sockets, the play page's WebSocket
++Copyright (C) 2026 Mike Dillmann (DivCurl)
++
++This program is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++This program is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++*/
++
++// Included by net_ws_private.h after the system's socket headers: the network sources' socket
++// calls become net_browser.c's. Their declarations come first, so headers read later by name
++// declare the same functions.
++#ifndef NET_BROWSER_H
++#define NET_BROWSER_H
++
++#include <sys/types.h>
++#include <sys/socket.h>
++#include <sys/select.h>
++#include <sys/ioctl.h>
++#include <netinet/in.h>
++#include <fcntl.h>
++#include <unistd.h>
++
++int ignition_socket( int domain, int type, int protocol );
++int ignition_bind( int fd, const struct sockaddr *addr, socklen_t len );
++int ignition_connect( int fd, const struct sockaddr *addr, socklen_t len );
++int ignition_listen( int fd, int backlog );
++int ignition_accept( int fd, struct sockaddr *addr, socklen_t *len );
++ssize_t ignition_send( int fd, const void *buf, size_t len, int flags );
++ssize_t ignition_recv( int fd, void *buf, size_t len, int flags );
++ssize_t ignition_sendto( int fd, const void *buf, size_t len, int flags, const struct sockaddr *to, socklen_t tolen );
++ssize_t ignition_recvfrom( int fd, void *buf, size_t len, int flags, struct sockaddr *from, socklen_t *fromlen );
++int ignition_setsockopt( int fd, int level, int name, const void *value, socklen_t len );
++int ignition_getsockopt( int fd, int level, int name, void *value, socklen_t *len );
++int ignition_getsockname( int fd, struct sockaddr *addr, socklen_t *len );
++int ignition_select( int n, fd_set *r, fd_set *w, fd_set *e, struct timeval *t );
++int ignition_ioctl( int fd, int request, ... );
++int ignition_fcntl( int fd, int cmd, ... );
++int ignition_close( int fd );
++int ignition_gethostname( char *name, size_t len );
++
++#ifndef NET_BROWSER_IMPL
++#define socket      ignition_socket
++#define bind        ignition_bind
++#define connect     ignition_connect
++#define listen      ignition_listen
++#define accept      ignition_accept
++#define send        ignition_send
++#define recv        ignition_recv
++#define sendto      ignition_sendto
++#define recvfrom    ignition_recvfrom
++#define setsockopt  ignition_setsockopt
++#define getsockopt  ignition_getsockopt
++#define getsockname ignition_getsockname
++#define select      ignition_select
++#define ioctl       ignition_ioctl
++#define fcntl       ignition_fcntl
++#define close       ignition_close
++#define gethostname ignition_gethostname
++#endif
++
++#endif

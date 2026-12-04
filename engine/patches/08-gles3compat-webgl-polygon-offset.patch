@@ -1,0 +1,29 @@
+diff --git a/ref/gl/gl2_shim/gl2_shim.c b/ref/gl/gl2_shim/gl2_shim.c
+index 91541c9b..0a0b153d 100644
+--- a/ref/gl/gl2_shim/gl2_shim.c
++++ b/ref/gl/gl2_shim/gl2_shim.c
+@@ -1803,12 +1803,6 @@ static void APIENTRY GL2_DrawBuffer(GLenum mode)
+ }
+ #endif
+ 
+-#if XASH_EMSCRIPTEN
+-static void GL2_PolygonOffset( GLfloat factor, GLfloat units )
+-{
+-}
+-#endif // XASH_EMSCRIPTEN
+-
+ void GL2_ShimInstall( void )
+ {
+ 	GL2_OVERRIDE_PTR( Vertex2f )
+@@ -1856,9 +1850,8 @@ void GL2_ShimInstall( void )
+ 		GL2_OVERRIDE_PTR_B( TexImage2D )
+ 		GL2_OVERRIDE_PTR_B( TexParameteri )
+ 	}
+-#if XASH_EMSCRIPTEN
+-	GL2_OVERRIDE_PTR( PolygonOffset )
+-#endif // XASH_EMSCRIPTEN
++	// ignition-cstrike: WebGL has polygonOffset (decals use it to stay in front of their
++	// surface; without it they z-fight); it isn't stubbed out with the calls WebGL lacks
+ 	GL2_OVERRIDE_PTR_B( IsEnabled )
+ 	GL2_OVERRIDE_PTR_B( DrawRangeElements )
+ 	GL2_OVERRIDE_PTR_B( DrawElements )

@@ -1,0 +1,14 @@
+Xash3D FWGS (https://github.com/FWGS/xash3d-fwgs): the engine of the browser client, and of the
+multiplayer server on the gateway (its dedicated server, built for WASI).
+Copyright (C) 2007-2026 Uncle Mike and Xash3D FWGS contributors.
+
+Licensed under the GNU General Public License, version 3 or (at your option) any later
+version: the same text as this project's LICENSE (/system/cstrike/licenses/LICENSE).
+Built from the pinned commit with this project's patches (engine/patches/).
+
+Valve's material in the engine: it includes the Half-Life SDK's interface headers (common/,
+engine/ and pm_shared/ in its tree), which carry Valve's copyright notice, and parts of its model
+code (ref/gl/gl_studio.c, ref/gl/gl_alias.c, ref/soft/r_studio.c, engine/common/mod_studio.c)
+are adapted from the SDK's StudioModelRenderer.cpp, Valve's comments included. Xash3D FWGS publishes all of it under the
+GPL; Valve hasn't said whether it agrees. This project uses it as the engine comes, for
+personal, non-commercial use only.

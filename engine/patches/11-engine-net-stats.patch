@@ -1,0 +1,88 @@
+diff --git a/engine/client/cl_frame.c b/engine/client/cl_frame.c
+index aace8cff..24dce1f5 100644
+--- a/engine/client/cl_frame.c
++++ b/engine/client/cl_frame.c
+@@ -435,6 +435,10 @@ CL_InterpolateModel
+ non-players interpolation
+ ==================
+ */
++#if XASH_EMSCRIPTEN
++extern int cl_emscripten_netstats[2]; // ignition-cstrike: cl_main.c
++#endif
++
+ static int CL_InterpolateModel( cl_entity_t *e )
+ {
+ 	position_history_t  *ph0 = NULL, *ph1 = NULL;
+@@ -497,7 +501,12 @@ static int CL_InterpolateModel( cl_entity_t *e )
+ 		return 0;
+ 
+ 	if( frac > 1.0f )
++	{
++#if XASH_EMSCRIPTEN
++		cl_emscripten_netstats[1]++;
++#endif
+ 		frac = 1.0f;
++	}
+ 
+ 	VectorMA( ph1->origin, frac, delta, origin );
+ 
+diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
+index 8b5f9bee..2f7614e7 100644
+--- a/engine/client/cl_main.c
++++ b/engine/client/cl_main.c
+@@ -55,6 +55,29 @@ static CVAR_DEFINE_AUTO( cl_nodelta, "0", 0, "disable delta-compression for serv
+ CVAR_DEFINE( cl_crosshair, "crosshair", "1", FCVAR_ARCHIVE, "show weapon chrosshair" );
+ static CVAR_DEFINE_AUTO( cl_cmdbackup, "10", FCVAR_ARCHIVE, "how many additional history commands are sent" );
+ CVAR_DEFINE_AUTO( cl_showerror, "0", FCVAR_ARCHIVE, "show prediction error" );
++
++#if XASH_EMSCRIPTEN
++// ignition-cstrike: the client's signs of network trouble, counted for the page's latency
++// checks: [0] prediction corrections (the server put the player elsewhere than predicted),
++// [1] interpolation clamps (an entity's next update came too late to move it smoothly);
++// on the export list
++int cl_emscripten_netstats[2];
++int Host_EmscriptenNetStat( int which );
++int Host_EmscriptenNetStat( int which )
++{
++	return which >= 0 && which < 2 ? cl_emscripten_netstats[which] : 0;
++}
++
++// ignition-cstrike: whether the client is connected to a server (0 no, 1 connecting or loading,
++// 2 in the level): a match's page notices the game's own Disconnect; on the export list
++int Host_EmscriptenClientState( void );
++int Host_EmscriptenClientState( void )
++{
++	if( cls.state == ca_active )
++		return 2;
++	return cls.state == ca_disconnected || cls.state == ca_cinematic ? 0 : 1;
++}
++#endif
+ CVAR_DEFINE_AUTO( cl_bmodelinterp, "1", 0, "enable bmodel interpolation" );
+ static CVAR_DEFINE_AUTO( cl_lightstyle_lerping, "0", FCVAR_ARCHIVE, "enables animated light lerping (perfomance option)" );
+ CVAR_DEFINE_AUTO( cl_idealpitchscale, "0.8", 0, "how much to look up/down slopes and stairs when not using freelook" );
+diff --git a/engine/client/dll_int/cl_pmove.c b/engine/client/dll_int/cl_pmove.c
+index ee26342c..7de9d120 100644
+--- a/engine/client/dll_int/cl_pmove.c
++++ b/engine/client/dll_int/cl_pmove.c
+@@ -189,6 +189,10 @@ static qboolean CL_PlayerTeleported( local_state_t *from, local_state_t *to )
+ CL_CheckPredictionError
+ ===================
+ */
++#if XASH_EMSCRIPTEN
++extern int cl_emscripten_netstats[2]; // ignition-cstrike: cl_main.c
++#endif
++
+ void CL_CheckPredictionError( void )
+ {
+ 	int		frame, cmd;
+@@ -220,6 +224,10 @@ void CL_CheckPredictionError( void )
+ 	{
+ 		if( cl_showerror.value && dist > MIN_PREDICTION_EPSILON && host_developer.value )
+ 			Con_NPrintf( 10 + ( ++pos & 3 ), "^1prediction error:^7 %.3f units\n", dist );
++#if XASH_EMSCRIPTEN
++		if( dist > MIN_PREDICTION_EPSILON )
++			cl_emscripten_netstats[0]++;
++#endif
+ 
+ 		VectorCopy( cl.frames[cmd].playerstate[cl.playernum].origin, cl.local.predicted_origins[frame] );
+ 

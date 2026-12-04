@@ -1,0 +1,24 @@
+{
+  "tags": [
+    {
+      "name": "Totals",
+      "tagType": "Folder",
+      "tags": [
+        {
+          "name": "Kills",
+          "tagType": "AtomicTag",
+          "alarms": [
+            {
+              "name": "Test Kills Passed 3",
+              "mode": "AboveValue",
+              "setpointA": 3.0,
+              "priority": "Diagnostic",
+              "ackMode": "Auto",
+              "displayPath": "Game (not plant): test alarm on the kill counter"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+diff --git a/ref/gl/gl_opengl.c b/ref/gl/gl_opengl.c
+index 91631823..2061c800 100644
+--- a/ref/gl/gl_opengl.c
++++ b/ref/gl/gl_opengl.c
+@@ -1468,8 +1468,19 @@ void GL_SetupAttributes( int safegl )
+ 	gEngfuncs.GL_SetAttribute( REF_GL_CONTEXT_MAJOR_VERSION, 1 );
+ 	gEngfuncs.GL_SetAttribute( REF_GL_CONTEXT_MINOR_VERSION, 1 );
+ #else // !XASH_NANOGL
+-	gEngfuncs.GL_SetAttribute( REF_GL_CONTEXT_MAJOR_VERSION, 2 );
+-	gEngfuncs.GL_SetAttribute( REF_GL_CONTEXT_MINOR_VERSION, 0 );
++#if XASH_GLES3COMPAT
++	// ignition-cstrike: -gles3 asks for an OpenGL ES 3.0 context (WebGL 2 in a browser)
++	if( gEngfuncs.Sys_CheckParm( "-gles3" ))
++	{
++		gEngfuncs.GL_SetAttribute( REF_GL_CONTEXT_MAJOR_VERSION, 3 );
++		gEngfuncs.GL_SetAttribute( REF_GL_CONTEXT_MINOR_VERSION, 0 );
++	}
++	else
++#endif // XASH_GLES3COMPAT
++	{
++		gEngfuncs.GL_SetAttribute( REF_GL_CONTEXT_MAJOR_VERSION, 2 );
++		gEngfuncs.GL_SetAttribute( REF_GL_CONTEXT_MINOR_VERSION, 0 );
++	}
+ #endif
+ 
+ #elif XASH_GL4ES

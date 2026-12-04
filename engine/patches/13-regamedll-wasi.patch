@@ -1,0 +1,20 @@
+diff --git a/3rdparty/ReGameDLL_CS/regamedll/public/tier0/platform.h b/3rdparty/ReGameDLL_CS/regamedll/public/tier0/platform.h
+index 2e6780e..11372c0 100644
+--- a/3rdparty/ReGameDLL_CS/regamedll/public/tier0/platform.h
++++ b/3rdparty/ReGameDLL_CS/regamedll/public/tier0/platform.h
+@@ -63,7 +63,14 @@
+ #endif
+ #endif
+ 
+-#ifdef _WIN32
++#if defined __wasi__ // ignition-cstrike: the server on the gateway (WASI) exports as Linux does
++#define DLL_EXPORT extern "C"
++#define DLL_IMPORT extern "C"
++#define DLL_CLASS_EXPORT
++#define DLL_CLASS_IMPORT
++#define DLL_GLOBAL_EXPORT extern
++#define DLL_GLOBAL_IMPORT extern
++#elif defined _WIN32
+ // Used for dll exporting and importing
+ #define DLL_EXPORT extern "C" __declspec(dllexport)
+ #define DLL_IMPORT extern "C" __declspec(dllimport)

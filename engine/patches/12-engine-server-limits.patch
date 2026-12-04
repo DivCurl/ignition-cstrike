@@ -1,0 +1,104 @@
+diff --git a/engine/common/net_chan.c b/engine/common/net_chan.c
+index 312039e3..96e1be5f 100644
+--- a/engine/common/net_chan.c
++++ b/engine/common/net_chan.c
+@@ -28,8 +28,17 @@ GNU General Public License for more details.
+ 
+ #define UDP_HEADER_SIZE		28
+ 
++#if XASH_DEDICATED
++// Ignition Counter-Strike: the server's clients are browsers, which anyone may script, so what their
++// packets can make the server hold is bounded by what they carry: each incoming fragment gets a
++// buffer of its own size (not 64 KB), at most 64 wait per stream, and nothing decompresses past
++// 1 MB (a client uploads only its spray, and the gateway's matches take none)
++#define MAX_NETCHAN_DECOMPRESSED_SIZE	( 1024 * 1024 )
++#define MAX_NETCHAN_FRAGBUFS_PER_STREAM	64
++#else
+ #define MAX_NETCHAN_DECOMPRESSED_SIZE	( 64 * 1024 * 1024 )
+ #define MAX_NETCHAN_FRAGBUFS_PER_STREAM	8192
++#endif
+ 
+ #define FLOW_AVG			( 2.0f / 3.0f )	// how fast to converge flow estimates
+ #define FLOW_INTERVAL		0.1		// don't compute more often than this
+@@ -743,7 +752,7 @@ Netchan_FindBufferById
+ 
+ ==============================
+ */
+-static fragbuf_t *Netchan_FindBufferById( fragbuf_t **pplist, int id, qboolean allocate )
++static fragbuf_t *Netchan_FindBufferById( fragbuf_t **pplist, int id, qboolean allocate, int size )
+ {
+ 	fragbuf_t	*list = *pplist;
+ 	int		count = 0;
+@@ -767,7 +776,7 @@ static fragbuf_t *Netchan_FindBufferById( fragbuf_t **pplist, int id, qboolean a
+ 	}
+ 
+ 	// create new entry
+-	fragbuf_t *pnewbuf = Netchan_AllocFragbuf( NET_MAX_FRAGMENT );
++	fragbuf_t *pnewbuf = Netchan_AllocFragbuf( size );
+ 	pnewbuf->bufferid = id;
+ 	Netchan_AddBufferToList( pplist, pnewbuf );
+ 
+@@ -953,6 +962,30 @@ int Netchan_CreateFileFragments( netchan_t *chan, const char *filename )
+ 		return 0;
+ 	}
+ 
++#if XASH_DEDICATED
++	// A file waiting to go to a client is held whole (its fragments): a client asking for files
++	// again and again could fill the server's memory. At most 16 MB wait for one client; a
++	// browser joining asks for a few small ones (the files its packs haven't brought yet)
++	{
++		size_t queued = 0;
++
++		for( fragbuf_t *p = chan->fragbufs[FRAG_FILE_STREAM]; p; p = p->next )
++			queued += sizeof( *p ) + p->size;
++
++		for( fragbufwaiting_t *w = chan->waitlist[FRAG_FILE_STREAM]; w; w = w->next )
++		{
++			for( fragbuf_t *p = w->fragbufs; p; p = p->next )
++				queued += sizeof( *p ) + p->size;
++		}
++
++		if( queued + filesize > 16 * 1024 * 1024 )
++		{
++			Con_DPrintf( S_WARN "Not sending %s: %s already waits for this client\n", filename, Q_memprint( queued ));
++			return 0;
++		}
++	}
++#endif
++
+ 	fs_offset_t originalSize = filesize;
+ 	int chunksize = chan->pfnBlockSize( chan->client, FRAGSIZE_FRAG );
+ 
+@@ -1245,6 +1278,17 @@ qboolean Netchan_CopyFileFragments( netchan_t *chan, sizebuf_t *msg )
+ 		return false;
+ 	}
+ 
++#if XASH_DEDICATED
++	// A server takes only customizations ('!' and an MD5) from its clients: nothing a client sends
++	// is written to the server's disk
++	if( filename[0] != '!' )
++	{
++		Con_DPrintf( S_ERROR "file fragment from a client that isn't a customization, ignoring\n" );
++		Netchan_FlushIncoming( chan, FRAG_FILE_STREAM );
++		return false;
++	}
++#endif
++
+ 	Q_strncpy( chan->incomingfilename, filename, sizeof( chan->incomingfilename ));
+ 
+ 	if( filename[0] != '!' )
+@@ -1992,7 +2036,13 @@ qboolean Netchan_Process( netchan_t *chan, sizebuf_t *msg )
+ 
+ 			if( fragid[i] != 0 )
+ 			{
+-				fragbuf_t *pbuf = Netchan_FindBufferById( &chan->incomingbufs[i], fragid[i], true );
++#if XASH_DEDICATED
++				// as big as this fragment, in whole 32-bit words (the bit writer writes words); a
++				// later fragment with the same id that is bigger overflows it safely (bounds checked)
++				fragbuf_t *pbuf = Netchan_FindBufferById( &chan->incomingbufs[i], fragid[i], true, (( frag_length[i] + 7 ) / 8 + 7 ) & ~3 );
++#else
++				fragbuf_t *pbuf = Netchan_FindBufferById( &chan->incomingbufs[i], fragid[i], true, NET_MAX_FRAGMENT );
++#endif
+ 
+ 				if( pbuf )
+ 				{

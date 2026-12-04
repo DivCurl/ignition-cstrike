@@ -1,0 +1,108 @@
+diff --git a/engine/client/client.h b/engine/client/client.h
+--- a/engine/client/client.h
++++ b/engine/client/client.h
+@@ -945,6 +945,9 @@
+ void CL_ParseBaseline( sizebuf_t *msg, connprotocol_t proto );
+ void CL_ParseStaticDecal( sizebuf_t *msg );
+ void CL_ParseResourceList( sizebuf_t *msg, connprotocol_t proto );
++#if XASH_EMSCRIPTEN
++void CL_DataReady_f( void );
++#endif
+ void CL_ParseMovevars( sizebuf_t *msg );
+ void CL_ParseServerMessage( sizebuf_t *msg );
+ qboolean CL_ParseCommonMessage( sizebuf_t *msg, connprotocol_t proto, int svc_num, int startoffset );
+diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
+--- a/engine/client/cl_main.c
++++ b/engine/client/cl_main.c
+@@ -3849,6 +3849,10 @@
+ 	Cmd_AddCommand( "richpresence_update", Cmd_Null_f, "compatibility command, does nothing" );
+ 
+ 	Cmd_AddCommand( "cl_list_messages", CL_ListMessages_f, "list registered user messages" );
++#if XASH_EMSCRIPTEN
++	// ignition-cstrike: the play page's retry once a server's map data is in (cl_parse.c)
++	Cmd_AddCommand( "cl_dataready", CL_DataReady_f, "carry on joining a server once its map's data is in (the play page runs it)" );
++#endif
+ }
+ 
+ //============================================================================
+diff --git a/engine/client/parse/cl_parse.c b/engine/client/parse/cl_parse.c
+--- a/engine/client/parse/cl_parse.c
++++ b/engine/client/parse/cl_parse.c
+@@ -1841,6 +1841,60 @@
+ 	}
+ }
+ 
++#if XASH_EMSCRIPTEN
++#include <emscripten.h>
++
++/*
++==============
++CL_DataReady
++
++ignition-cstrike: in the browser, the play page fetches the game data in packs while the game
++runs. A client joining a server holds its resource check and precache until the packs of the
++server's map are in (the page's data gate, which the server's map command asks too). Checked
++earlier, files still on their way would be asked of the server, or the client would play without
++them. When they aren't in yet, the page fetches them and runs `retry` (cl_dataready) once they are.
++==============
++*/
++EM_JS( int, CL_EmscriptenDataReady, ( const char *map, const char *retry ), {
++	if( !Module.hlDataReady ) return 1;
++	return Module.hlDataReady( 'map', UTF8ToString( map ), UTF8ToString( retry )) ? 1 : 0;
++});
++
++static int cl_data_held = -1;	// the servercount of the connection whose resource check waits
++
++static qboolean CL_DataReady( void )
++{
++	return CL_EmscriptenDataReady( clgame.mapname, "cl_dataready" ) ? true : false;
++}
++
++/*
++==============
++CL_DataReady_f
++
++the page's retry: the map's packs are in, so carry on with the resource check
++==============
++*/
++void CL_DataReady_f( void )
++{
++	if( cl_data_held < 0 )
++		return;
++
++	// a connection that ended or moved on meanwhile isn't waiting any more
++	if( cls.state != ca_connected || cl.servercount != cl_data_held )
++	{
++		cl_data_held = -1;
++		return;
++	}
++
++	if( !CL_DataReady( ))
++		return;	// still on its way: the page runs this again
++
++	cl_data_held = -1;
++	Con_Printf( "Map data is in\n" );
++	CL_StartResourceDownloading( "Verifying and downloading resources...\n", false );
++}
++#endif // XASH_EMSCRIPTEN
++
+ /*
+ ==============
+ CL_ParseResourceList
+@@ -1874,6 +1928,16 @@
+ 	}
+ 
+ 	CL_ParseConsistencyInfo( msg, proto );
++
++#if XASH_EMSCRIPTEN
++	cl_data_held = -1;
++	if( !CL_DataReady( ))
++	{
++		cl_data_held = cl.servercount;
++		Con_Printf( "Waiting for the map's data before checking resources\n" );
++		return;
++	}
++#endif // XASH_EMSCRIPTEN
+ 
+ 	CL_StartResourceDownloading( "Verifying and downloading resources...\n", false );
+ }

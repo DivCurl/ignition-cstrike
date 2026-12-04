@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<modules>
+    <module>
+        <id>com.cstrike.perspective</id>
+        <name>Ignition Counter-Strike (Perspective)</name>
+        <description>Counter-Strike 1.6 in the browser, with its matches run on the Ignition gateway</description>
+        <vendor>Mike Dillmann (DivCurl)</vendor>
+        <vendorName>Mike Dillmann (DivCurl)</vendorName>
+        <version>1.0.0.2026120301</version>
+        <requiredIgnitionVersion>8.3.0</requiredIgnitionVersion>
+
+        <requiredFrameworkVersion>8</requiredFrameworkVersion>
+
+        <!-- One jar: the gateway code, the pack manifest, the browser client (the engine as
+             WebAssembly, served to the browsers) and the multiplayer server (the same engine built
+             for WASI, run on the gateway by Chicory). The game code isn't in it: the admin builds
+             it and installs it in user-lib/cstrike/gamecode/, and the jar lists what it accepts. -->
+        <jar scope="G">gateway.jar</jar>
+
+        <hook scope="G">com.cstrike.gateway.GatewayHook</hook>
+    </module>
+</modules>

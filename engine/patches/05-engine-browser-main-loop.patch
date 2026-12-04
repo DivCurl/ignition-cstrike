@@ -1,0 +1,136 @@
+diff --git a/engine/common/host.c b/engine/common/host.c
+index dc333c1..8bb1ae8 100644
+--- a/engine/common/host.c
++++ b/engine/common/host.c
+@@ -56,6 +56,17 @@ non-zero value will immediately return from it with `error_on_exit`.
+ */
+ void Host_ExitInMain( void )
+ {
++#if XASH_EMSCRIPTEN
++	// The browser drives the frames (Host_EmscriptenFrame): Host_Main returned long ago, so there
++	// is no main to jump back to. Stop the frames and end the program; the page's onExit says so
++	// (with the engine's own status: non-zero after an error, which the page must not take for a Quit)
++	emscripten_cancel_main_loop();
++	emscripten_force_exit( error_on_exit );
++#elif XASH_HOSTED_LOOP
++	// ignition-cstrike: the gateway drives the frames (Host_HostedFrame), so Host_Main returned
++	// long ago: end the program (WASI's proc_exit), which the gateway sees as the server stopping
++	exit( host.status == HOST_CRASHED ? 1 : 0 );
++#endif
+ 	longjmp( return_from_main_buf, 1 );
+ }
+ 
+@@ -336,6 +347,13 @@ Host_CalcSleep
+ */
+ static int Host_CalcSleep( void )
+ {
++#if XASH_EMSCRIPTEN || XASH_HOSTED_LOOP
++	// ignition-cstrike: the browser paces frames (requestAnimationFrame), and the gateway the
++	// server's (it calls each frame when due); a sleep would busy-wait in the browser, and on the
++	// gateway hold the match's thread far longer than asked (WASI's sleep)
++	return 0;
++#endif
++
+ 	if( Host_IsDedicated( ))
+ 	{
+ 		if( sv_hibernate_when_empty.value )
+@@ -1184,6 +1202,77 @@ static void Sys_Quit_f( void )
+ 	Sys_Quit( Cmd_Argc() > 1 ? Cmd_Argv( 1 ) : "command" );
+ }
+ 
++#if XASH_EMSCRIPTEN
++// ignition-cstrike: one engine frame per browser frame (see Host_Main)
++static double host_em_oldtime;
++
++static void Host_EmscriptenFrame( void )
++{
++	double newtime;
++
++	if( host.status == HOST_CRASHED )
++	{
++		emscripten_cancel_main_loop();
++		return;
++	}
++
++	newtime = Platform_DoubleTime();
++	COM_Frame( newtime - host_em_oldtime );
++	host_em_oldtime = newtime;
++}
++
++// ignition-cstrike: the map being played, for the page (empty when none); on the export list
++const char *Host_EmscriptenMapName( void );
++const char *Host_EmscriptenMapName( void )
++{
++	return SV_Active() ? sv.name : "";
++}
++
++// ignition-cstrike: the player is in the game (the client has its first frame), for the page's
++// commands that need the player there; on the export list
++int Host_EmscriptenInGame( void );
++int Host_EmscriptenInGame( void )
++{
++	return SV_Active() && CL_Active();
++}
++
++// ignition-cstrike: the game wants the mouse captured (in a level, not in its menu or console,
++// the cursor hidden: the engine's own test for relative mouse mode), for the page's "Click to
++// capture the mouse" hint; on the export list
++int Host_EmscriptenWantsMouse( void );
++int Host_EmscriptenWantsMouse( void )
++{
++	return cls.state == ca_active && cls.key_dest == key_game && !host.mouse_visible;
++}
++#endif // XASH_EMSCRIPTEN
++
++#if XASH_HOSTED_LOOP
++// ignition-cstrike: the server on the gateway. Host_Main returns once the engine is up, and the
++// gateway calls this for each frame, when it's due (sys_ticrate); a frame aborted by an error
++// (Host_AbortCurrentFrame) unwinds back to the gateway, which goes on with the next. Exported.
++static double host_hosted_oldtime;
++
++int Host_HostedFrame( void );
++int Host_HostedFrame( void )
++{
++	double newtime = Platform_DoubleTime();
++
++	if( host.status == HOST_CRASHED )
++		return 1;
++	COM_Frame( newtime - host_hosted_oldtime );
++	host_hosted_oldtime = newtime;
++	return 0;
++}
++
++// ignition-cstrike: whether the server has a map running (after a Host_Error a dedicated server
++// unloads its map and waits at its console: the gateway ends the match then). Exported.
++int Host_HostedServerActive( void );
++int Host_HostedServerActive( void )
++{
++	return SV_Active() ? 1 : 0;
++}
++#endif // XASH_HOSTED_LOOP
++
+ /*
+ =================
+ Host_Main
+@@ -1364,12 +1453,21 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
+ #endif
+ 
+ 	// main window message loop
++#if XASH_EMSCRIPTEN
++	// ignition-cstrike: the browser calls each frame; Host_Main returns to it in between
++	host_em_oldtime = oldtime;
++	emscripten_set_main_loop( Host_EmscriptenFrame, 0, 1 );
++#elif XASH_HOSTED_LOOP
++	// ignition-cstrike: the gateway calls each frame (Host_HostedFrame)
++	host_hosted_oldtime = oldtime;
++#else
+ 	while( host.status != HOST_CRASHED )
+ 	{
+ 		double newtime = Platform_DoubleTime();
+ 		COM_Frame( newtime - oldtime );
+ 		oldtime = newtime;
+ 	}
++#endif
+ 
+ 	return 0;
+ }

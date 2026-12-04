@@ -1,0 +1,40 @@
+diff --git a/engine/server/sv_client.c b/engine/server/sv_client.c
+index 3bf32ac9..c406fbb2 100644
+--- a/engine/server/sv_client.c
++++ b/engine/server/sv_client.c
+@@ -1876,6 +1876,20 @@ static void SV_UserinfoChanged( sv_client_t *cl )
+ 	Q_strncpy( name2, val, sizeof( name2 ));
+ 	COM_TrimSpace( name1, name2, sizeof( name1 ));
+ 
++	// ignition-cstrike: a name goes into the server's log lines ("NAME<userid><authid><team>"),
++	// which the gateway reads for stats and events, so it can't hold what would let it pass for
++	// another player or a line of its own: quotes, angle brackets and control characters are
++	// replaced (the userinfo the client sends is only checked for its own separators)
++	for( i = 0; name1[i]; i++ )
++	{
++		byte c = (byte)name1[i];
++
++		if( c == '"' ) name1[i] = '\'';
++		else if( c == '<' ) name1[i] = '(';
++		else if( c == '>' ) name1[i] = ')';
++		else if( c < ' ' || c == 0x7f ) name1[i] = '_';
++	}
++
+ 	if( !Q_stricmp( name1, "console" ))
+ 	{
+ 		Info_SetValueForKey( cl->userinfo, "name", "unnamed", sizeof( cl->userinfo ));
+@@ -3155,6 +3169,14 @@ SV_ExecuteUserCommand
+ static void SV_ExecuteClientCommand( sv_client_t *cl, const char *s )
+ {
+ 	int i;
++	char line[MAX_SYSPATH * 4];
++
++	// ignition-cstrike: one command per message, ending at its first line break. The tokenizer
++	// stops there, but the arguments' raw text (Cmd_Args, which "say" prints) went on past it, so
++	// a chat message could print a line that looks like the server's log
++	Q_strncpy( line, s, sizeof( line ));
++	line[strcspn( line, "\r\n" )] = '\0';
++	s = line;
+ 
+ 	Cmd_TokenizeString( s );
+ 

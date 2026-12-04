@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.cstrike.perspective</groupId>
+        <artifactId>cstrike-perspective-parent</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>cstrike-perspective-gateway</artifactId>
+    <packaging>jar</packaging>
+    <name>Counter-Strike Perspective - Gateway</name>
+
+    <dependencies>
+        <!-- Ignition SDK -->
+        <dependency>
+            <groupId>com.inductiveautomation.ignitionsdk</groupId>
+            <artifactId>ignition-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.inductiveautomation.ignitionsdk</groupId>
+            <artifactId>gateway-api</artifactId>
+        </dependency>
+
+        <!-- Jakarta Servlet API -->
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+        </dependency>
+
+        <!-- Logging -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+
+        <!-- The multiplayer game server (Chicory and the linker), shaded into gateway.jar -->
+        <dependency>
+            <groupId>com.cstrike.perspective</groupId>
+            <artifactId>cstrike-perspective-server</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- Jetty WebSocket (provided: Ignition 8.3's Jetty 12 EE10 runtime has it) -->
+        <dependency>
+            <groupId>org.eclipse.jetty.ee10.websocket</groupId>
+            <artifactId>jetty-ee10-websocket-jetty-server</artifactId>
+            <version>12.0.15</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.eclipse.jetty.websocket</groupId>
+            <artifactId>jetty-websocket-jetty-api</artifactId>
+            <version>12.0.15</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Tests (LicensesTest: every license text the licenses page lists is in the jar) -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <version>4.13.2</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>gateway</finalName>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- This project's license and credits, served with the third-party license texts
+                 (src/main/resources/licenses/) at /system/cstrike/licenses -->
+            <resource>
+                <directory>../..</directory>
+                <targetPath>licenses</targetPath>
+                <includes>
+                    <include>LICENSE</include>
+                    <include>LICENSE-EXCEPTION</include>
+                    <include>CREDITS.md</include>
+                </includes>
+            </resource>
+            <!-- The browser client (scripts/build-client.sh): the play page, its script, the
+                 engine and its modules, served from the jar at /system/cstrike/client/ -->
+            <resource>
+                <directory>../../client/build/web</directory>
+                <targetPath>client</targetPath>
+                <includes>
+                    <include>*.html</include>
+                    <include>*.js</include>
+                    <include>*.wasm</include>
+                    <include>build.json</include>
+                </includes>
+            </resource>
+            <!-- The multiplayer game server's WebAssembly modules (scripts/build-server.sh), read
+                 from the jar when the first match is wanted. The game code (cs.so) is in
+                 server/build/gamecode/, which this leaves out: the module doesn't carry it -->
+            <resource>
+                <directory>../../server/build</directory>
+                <targetPath>server</targetPath>
+                <includes>
+                    <include>*.so</include>
+                </includes>
+            </resource>
+            <!-- The list of the game code this engine was built with (scripts/lib/game-code.py):
+                 the module uses the game code installed beside the game data only when it matches -->
+            <resource>
+                <directory>../../build</directory>
+                <includes>
+                    <include>gamecode.properties</include>
+                </includes>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.2.5</version>
+                <configuration>
+                    <!-- A small heap: ConnectionLogTest reads back a log far bigger than it -->
+                    <argLine>-Xmx64m</argLine>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.1</version>
+                <configuration>
+                    <forceCreation>true</forceCreation>
+                </configuration>
+            </plugin>
+            <!-- One gateway.jar with the game server, Chicory and ASM inside. Ignition 8.3 has its
+                 own, older ASM on the gateway's class path, found first by module class loading;
+                 Chicory's compiler needs ASM 9.9, so ASM is relocated to a package of our own. The
+                 server module's changed Chicory classes come before Chicory's own (the module is
+                 listed before its dependencies); scripts check that the jar has them. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.6.0</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals><goal>shade</goal></goals>
+                        <configuration>
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <relocations>
+                                <relocation>
+                                    <pattern>org.objectweb.asm</pattern>
+                                    <shadedPattern>com.cstrike.shaded.asm</shadedPattern>
+                                </relocation>
+                            </relocations>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>module-info.class</exclude>
+                                        <exclude>META-INF/versions/*/module-info.class</exclude>
+                                        <exclude>META-INF/MANIFEST.MF</exclude>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

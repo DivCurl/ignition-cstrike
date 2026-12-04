@@ -1,0 +1,18 @@
+diff --git a/3rdparty/ReGameDLL_CS/regamedll/dlls/multiplay_gamerules.cpp b/3rdparty/ReGameDLL_CS/regamedll/dlls/multiplay_gamerules.cpp
+index 3c7176e..af3c3f9 100644
+--- a/3rdparty/ReGameDLL_CS/regamedll/dlls/multiplay_gamerules.cpp
++++ b/3rdparty/ReGameDLL_CS/regamedll/dlls/multiplay_gamerules.cpp
+@@ -4168,8 +4168,11 @@ void EXT_FUNC CHalfLifeMultiplay::__API_HOOK(DeathNotice)(CBasePlayer *pVictim,
+ 			const char *VictimTeam = GetTeam(pVictim->m_iTeam);
+ 			const char *KillerTeam = (pKiller && pKiller->IsPlayer()) ? GetTeam(pKiller->m_iTeam) : "";
+ 
+-			UTIL_LogPrintf("\"%s<%i><%s><%s>\" killed \"%s<%i><%s><%s>\" with \"%s\"\n", STRING(pevKiller->netname), GETPLAYERUSERID(ENT(pevKiller)), GETPLAYERAUTHID(ENT(pevKiller)),
+-				KillerTeam, STRING(pVictim->pev->netname), GETPLAYERUSERID(pVictim->edict()), GETPLAYERAUTHID(pVictim->edict()), VictimTeam, killer_weapon_name);
++			// ignition-cstrike: " (headshot)" after a kill by a shot to the head, as later games' logs
++			// have it (the gateway counts headshots from the log)
++			UTIL_LogPrintf("\"%s<%i><%s><%s>\" killed \"%s<%i><%s><%s>\" with \"%s\"%s\n", STRING(pevKiller->netname), GETPLAYERUSERID(ENT(pevKiller)), GETPLAYERAUTHID(ENT(pevKiller)),
++				KillerTeam, STRING(pVictim->pev->netname), GETPLAYERUSERID(pVictim->edict()), GETPLAYERAUTHID(pVictim->edict()), VictimTeam, killer_weapon_name,
++				pVictim->m_bHeadshotKilled ? " (headshot)" : "");
+ 		}
+ 		else
+ 		{

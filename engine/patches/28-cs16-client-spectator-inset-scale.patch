@@ -1,0 +1,39 @@
+diff --git a/cl_dll/hud/spectator_gui.cpp b/cl_dll/hud/spectator_gui.cpp
+index 991ebdd..166b082 100644
+--- a/cl_dll/hud/spectator_gui.cpp
++++ b/cl_dll/hud/spectator_gui.cpp
+@@ -183,8 +183,10 @@ int CHudSpectatorGui::Draw( float flTime )
+ 	int startpos = 0;
+ 	if( gHUD.m_Spectator.m_pip->value != INSET_OFF ) // pip adjust
+ 	{
++		// ignition-cstrike: already in the HUD's own pixels, as the bars are drawn (the screen-to-HUD
++		// adjustment here was a whole-number division: 0 whenever hud_scale stretched the HUD, so the
++		// top bar covered the inset)
+ 		startpos = XRES(gHUD.m_Spectator.m_OverviewData.insetWindowWidth) + XRES(gHUD.m_Spectator.m_OverviewData.insetWindowX);
+-		startpos *= ScreenWidth / TrueWidth; // hud_scale adjust
+ 	}
+ 	FillRGBABlend(startpos, 0, ScreenWidth - startpos, INT_YPOS(2), 0, 0, 0, 153);
+ 	FillRGBABlend(0, ScreenHeight - INT_YPOS(2), ScreenWidth, INT_YPOS(2), 0, 0, 0, 153);
+diff --git a/cl_dll/view.cpp b/cl_dll/view.cpp
+index b3a5651..431e6b7 100644
+--- a/cl_dll/view.cpp
++++ b/cl_dll/view.cpp
+@@ -1716,10 +1716,14 @@ void V_CalcSpectatorRefdef ( struct ref_params_s * pparams )
+ 		// second renderer cycle, inset window
+ 
+ 		// set inset parameters
+-		pparams->viewport[0] = XRES(gHUD.m_Spectator.m_OverviewData.insetWindowX);	// change viewport to inset window
+-		pparams->viewport[1] = YRES(gHUD.m_Spectator.m_OverviewData.insetWindowY);
+-		pparams->viewport[2] = XRES(gHUD.m_Spectator.m_OverviewData.insetWindowWidth);
+-		pparams->viewport[3] = YRES(gHUD.m_Spectator.m_OverviewData.insetWindowHeight);
++		// ignition-cstrike: the viewport is in the screen's pixels, XRES and YRES in the HUD's, which
++		// hud_scale makes fewer: scaled to the screen, or the inset is drawn small in the corner
++		float insetScaleX = ScreenWidth > 0 && TrueWidth > 0 ? (float)TrueWidth / ScreenWidth : 1.0f;
++		float insetScaleY = ScreenHeight > 0 && TrueHeight > 0 ? (float)TrueHeight / ScreenHeight : 1.0f;
++		pparams->viewport[0] = (int)(XRES(gHUD.m_Spectator.m_OverviewData.insetWindowX) * insetScaleX + 0.5f);	// change viewport to inset window
++		pparams->viewport[1] = (int)(YRES(gHUD.m_Spectator.m_OverviewData.insetWindowY) * insetScaleY + 0.5f);
++		pparams->viewport[2] = (int)(XRES(gHUD.m_Spectator.m_OverviewData.insetWindowWidth) * insetScaleX + 0.5f);
++		pparams->viewport[3] = (int)(YRES(gHUD.m_Spectator.m_OverviewData.insetWindowHeight) * insetScaleY + 0.5f);
+ 		pparams->nextView	 = 0;	// on further view
+ 
+ 		// override some settings in certain modes

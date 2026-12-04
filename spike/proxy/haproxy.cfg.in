@@ -1,0 +1,18 @@
+# Copyright (C) 2026 Mike Dillmann (DivCurl)
+# GNU General Public License v3 or later; see LICENSE.
+#
+# HAProxy in front of the test gateway (GATEWAY) for proxytest.py --haproxy: option forwardfor adds
+# an X-Forwarded-For line of its own after any the client sent.
+global
+    log stdout format raw local0
+defaults
+    mode http
+    timeout connect 5s
+    timeout client 60s
+    timeout server 60s
+frontend fe
+    bind :80
+    option forwardfor
+    default_backend gateway
+backend gateway
+    server gateway GATEWAY:8088
