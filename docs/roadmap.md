@@ -30,7 +30,7 @@ Statuses: **Done**, **In progress**, **Next**, **Planned**, **Idea**, **On hold*
 | [M2 — Playable module](#m2--playable-module) | Install a module, open a page, host a match, play | Done (2026-12-03) |
 | [M3 — Gateway operation](#m3--gateway-operation) | Passwords, settings, players and testing on every Ignition version | Done (2026-12-03) |
 | [M4 — Release 1.0.0](#m4--release-100) | Signed, tested, documented, out the door | Done (2026-12-03) |
-| [M5 — Release 1.0.1: bad connections](#m5--release-101-bad-connections) | Matches that survive the internet: slow links, stalls and outages | In progress |
+| [M5 — Release 1.0.1: bad connections](#m5--release-101-bad-connections) | Matches that survive the internet: slow links, stalls and outages | Done (2026-12-05) |
 
 ---
 
@@ -130,7 +130,7 @@ touchy: a link that stalled for a few seconds could close the game's tab.
 | Max Players from 4 | Done | The engine's server takes at least 4 players, so the start page no longer offers 2. The bots' hint counts the place the game keeps free |
 | Game data expires in browsers | Done | Maps no game in a browser has used for 30 days are removed from it, and the pages no longer ask the browser to keep the data for good |
 | Response and latency tests | Done | The engine keeps its response time and prediction corrections by size (patch 30); fast-twitch play over connections from very good to very poor ([building.md](building.md)) |
-| Release | In progress | Signed, then published |
+| Release | Done | v1.0.1, signed, tested on every Ignition version, and played over the internet first |
 
 ---
 
@@ -176,3 +176,4 @@ The calls that shaped the project, newest last.
 | 2026-12-03 | The game code ships apart from the module, as the release's game code zip, which the admin unzips beside the game data. It's built from Valve's Half Life 1 SDK code, and Valve says that license isn't compatible with the GPL ([notice](https://github.com/github/dmca/blob/master/2025/10/2025-10-17-valve.md)), so the two are combined only on the admin's own gateway. Personal, non-commercial use only, and it will never be released for commercial use. This replaces the 2026-12-02 call to carry it in the module |
 | 2026-12-03 | Game code build-from-source only: no game code zip in releases, so each admin builds their own and doesn't pass it on. The menu moves into it, as it compiles the Half-Life SDK's `interface.cpp`. The module takes game code built from its version's source (a source hash), so a signed module works with it. The engine's Valve material is disclosed in its license text, the pages say this isn't affiliated with Valve, and the source zip leaves out the game content the upstream trees carry. The repository stays private for now. This replaces the game code zip above |
 | 2026-12-03 | The emblem is a crosshair drawn for this project in the accent, under its license (`media/emblem.svg`), in place of the soldier from Counter-Strike's logo: no Valve artwork on the pages |
+| 2026-12-05 | Bad connections, settled: a dropped player still waits out the 60 s timeout before the match lets them go; 100 updates a second for everyone; interpolation follows the line. Same-match tests showed no harm to slow or thin lines, and a player who must be dropped is told why rather than cut off |
