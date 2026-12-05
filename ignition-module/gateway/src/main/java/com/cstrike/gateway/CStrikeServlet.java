@@ -268,7 +268,7 @@ public class CStrikeServlet extends HttpServlet {
                         }
                     }
                 }
-                o.maxPlayers = intParam(req, "maxPlayers", 12, 2, 32);
+                o.maxPlayers = intParam(req, "maxPlayers", 12, 4, 32);   // the engine's own floor is 4
                 o.fragLimit = 0;   // rounds decide a Counter-Strike match: its win limit
                 o.timeLimit = intParam(req, "timeLimit", 20, 0, 999);
                 o.extraArgs.addAll(matchSettings(req));

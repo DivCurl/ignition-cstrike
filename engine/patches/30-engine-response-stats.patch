@@ -1,0 +1,66 @@
+diff --git a/engine/client/dll_int/cl_pmove.c b/engine/client/dll_int/cl_pmove.c
+index 1ee5b8a..751ad05 100644
+--- a/engine/client/dll_int/cl_pmove.c
++++ b/engine/client/dll_int/cl_pmove.c
+@@ -24,6 +24,9 @@ GNU General Public License for more details.
+ #define MIN_CORRECTION_DISTANCE	0.25f	// use smoothing if error is > this
+ #define MIN_PREDICTION_EPSILON	0.5f	// complain if error is > this and we have cl_showerror set
+ #define MAX_PREDICTION_ERROR		64.0f	// above this is assumed to be a teleport, don't smooth, etc.
++#if XASH_EMSCRIPTEN
++void Host_EmscriptenCountError( float dist ); // ignition-cstrike: cl_parse.c
++#endif
+ 
+ /*
+ =============
+@@ -210,6 +213,9 @@ void CL_CheckPredictionError( void )
+ 	// compare what the server returned with what we had predicted it to be
+ 	VectorSubtract( cl.frames[cmd].playerstate[cl.playernum].origin, cl.local.predicted_origins[frame], delta );
+ 	dist = VectorLength( delta );
++#if XASH_EMSCRIPTEN
++	Host_EmscriptenCountError( dist );
++#endif
+ 
+ 	// save the prediction error for interpolation
+ 	if( dist > MAX_PREDICTION_ERROR )
+diff --git a/engine/client/parse/cl_parse.c b/engine/client/parse/cl_parse.c
+index 663db03..75b2359 100644
+--- a/engine/client/parse/cl_parse.c
++++ b/engine/client/parse/cl_parse.c
+@@ -22,6 +22,26 @@ GNU General Public License for more details.
+ #include "input.h"
+ #include "eiface.h"
+ 
++#if XASH_EMSCRIPTEN
++// ignition-cstrike: how the game answers its player, for the page's latency tests. [0..99]: the time
++// from sending a command until the server's answer to it came (each update's latency), in 10 ms
++// steps; [100]: a second or more. [101..103]: prediction corrections over 8, 32 and 64 units (a
++// visible nudge, a jump back, a snap). On the export list
++static int cl_emscripten_response[104];
++void Host_EmscriptenCountError( float dist );
++void Host_EmscriptenCountError( float dist )
++{
++	if( dist > 8.0f ) cl_emscripten_response[101]++;
++	if( dist > 32.0f ) cl_emscripten_response[102]++;
++	if( dist > 64.0f ) cl_emscripten_response[103]++;
++}
++int Host_EmscriptenResponse( int which );
++int Host_EmscriptenResponse( int which )
++{
++	return which >= 0 && which < 104 ? cl_emscripten_response[which] : 0;
++}
++#endif
++
+ #if XASH_LOW_MEMORY != 2
+ int CL_UPDATE_BACKUP = SINGLEPLAYER_BACKUP;
+ #endif
+@@ -1090,6 +1110,10 @@ void CL_ParseClientData( sizebuf_t *msg, connprotocol_t proto )
+ 
+ 		// fill into frame latency
+ 		frame->latency = latency;
++#if XASH_EMSCRIPTEN
++		if( latency >= 0.0f )
++			cl_emscripten_response[latency < 1.0f ? (int)( latency * 100.0f ) : 100]++;
++#endif
+ 
+ 		// negative latency makes no sense.  Huge latency is a problem.
+ 		if( latency >= 0.0f && latency <= 2.0f )

@@ -83,6 +83,7 @@
     draw();
     try {
       await P.loadIndex();
+      await P.prune();   // an earlier data's archives, and those no game used for a month
     } catch (e) {
       state = e.status === 401 ? 'password' : e.status === 503 ? 'preparing' : 'nodata';
       draw();

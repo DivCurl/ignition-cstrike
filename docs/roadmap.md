@@ -122,6 +122,14 @@ touchy: a link that stalled for a few seconds could close the game's tab.
 | Stalled connections | Done | The gateway drops packets for a connection that stops taking them, as the game's own UDP would lose them, instead of closing it. Stalls of 12 and 25 s cost a reconnect, not the match |
 | Rejoin after a drop | Done | A player the match dropped (an outage past the 60 s timeout) goes back in by themselves once the link returns, instead of the game quitting. Patch 29 tells a drop from the player's own Disconnect |
 | Joining through an outage | Done | A page that can't reach the gateway keeps trying for two minutes instead of giving up after ten seconds |
+| Joining a full match | Done | A player the match turns away asks again for a minute, then says so, instead of sitting at the game's menu. Bots filling a match leave a place only once a newcomer is in, so friends joining together used to find it full |
+| Kicks stay kicks | Done | A player the server kicks (the game's idle kick) sees why at once and rejoins with a button. The engine's server never got the disconnect to a kicked player, who waited a minute in a dead match; it's patched to send it as the original server does |
+| 100 updates a second | Done | Players get up to 100 updates a second and send 100 commands, the server's own rate, instead of the engine's cap of 60. The game answers input 5-7 ms sooner, on good lines and bad |
+| Interpolation to the line | Done | The page shows the other players 50 ms sooner once a line has stayed steady for 30 s, and goes back to the safe setting at the first sign of trouble |
+| Players table | Done | Lists who's playing and who left in the last 10 minutes; older pages are only counted. An hour of rows read as sessions still open |
+| Max Players from 4 | Done | The engine's server takes at least 4 players, so the start page no longer offers 2. The bots' hint counts the place the game keeps free |
+| Game data expires in browsers | Done | Maps no game in a browser has used for 30 days are removed from it, and the pages no longer ask the browser to keep the data for good |
+| Response and latency tests | Done | The engine keeps its response time and prediction corrections by size (patch 30); fast-twitch play over connections from very good to very poor ([building.md](building.md)) |
 | Release | In progress | Signed, then published |
 
 ---

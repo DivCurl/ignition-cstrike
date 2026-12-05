@@ -312,6 +312,8 @@ engine side, so they apply to any game it runs.
 | 27 | With `fs_mount_hd` on, the engine mounts the game's own HD folder (`cstrike_hd`) over `cstrike`, and never the base's (`valve_hd`). Only the play page turns it on, for the HD models |
 | 28 | cs16-client's spectator picture-in-picture with a scaled HUD: its viewport was set in the HUD's smaller coordinates, so the inset was drawn in the wrong place and size, and a whole-number division made the top bar cover it |
 | 29 | The client counts the times it was put out of a server it didn't choose to leave (the server dropped it, or the connection timed out), so the play page tells a drop from the game's own Disconnect |
+| 30 | The client keeps how it answers its player: each update's time from a command to the server's answer to it, in 10 ms steps, and its prediction corrections by size (over 8, 32 and 64 units), for the play page's report and the latency tests |
+| 31 | A player the server drops (a kick, an overflow) gets the disconnect at once: it goes as plain data as well, as the original server sends it, rather than only in the reliable stream, where it waited behind any message not yet acknowledged and was never sent |
 
 ---
 
@@ -470,6 +472,11 @@ The test bench runs the game without the gateway, and the tests below it drive a
 | `spike/players-test.sh` | Players, passwords and limits over HTTP: sign-in and lockouts per address, the new-player cap, the store, the play password, cross-site refusals, the per-address match and ticket limits |
 | `spike/metrics/limits-check.sh`, `stay-check.sh` | The connection log's caps and the trusted proxies; an empty match ending, and a real player keeping one going |
 | `spike/proxy/` | nginx (and HAProxy, `--haproxy`) in front of a test gateway, with clients at fixed addresses; `--long` sends long forged headers |
+| `spike/netstall/stall-test.sh` | Players in one match through `stall-proxy.py`, which freezes the match's sockets on a schedule (or the whole link, `STALL_GLOBAL=1`), as a stalled line does: what a page does through stalls and outages (reconnects, rejoins in place) |
+| `spike/netstall/latency-test.sh`, `latency-matrix.sh` | Fast-twitch play (`twitch.js`: strafes, jumps, crouches, aim flicks, fire bursts, weapon switches, several hundred actions a minute) over connections from very good to very poor (the play page's `lag=`: round trip, jitter and TCP-style stalls added), one match per profile and one with a player on each. `latency-summary.py` makes the table: round trip, the game's response (patch 30), prediction corrections by size, interpolation clamps, frame rate. `lag=` takes a fifth field, the line's rate in kbit/s each way (the `thin512` and `thin256` profiles). `EXTRA_CMD` tries a setting (`cl_updaterate 60`) and `EXTRA_Q` a page option (`interp=fixed`); `BED=average` puts player 1 on the test bed's average machine (the others are the load, on the other CPU complex), and each run records the machine's CPU, GPU and the gateway container's CPU |
+| `spike/netstall/kick-test.sh` | One player standing still in a match with one-minute rounds: the server's idle kick should show "Removed from the match" with its reason at once and not rejoin |
+| `spike/netstall/ab-borderline.sh` | The network settings against the previous ones (60 updates a second, fixed interpolation) on the borderline connections, a match of each side by side per profile |
+| `spike/netstall/burnin.sh` | The burn-in: a long match (30-60 minutes) of a few players fighting the bots over a rotation of maps, buying each round. Every 30 s it records each browser from inside (frame times, long tasks, the JavaScript heap, the game's memory, storage, the match's numbers) and outside (each process type's memory and CPU), the machine and the gateway; `burnin-summary.py` shows the run in 5-minute pieces and each memory's growth an hour |
 
 The gateway module's unit tests (`ConnectionLogTest`, `LicensesTest`) run with `mvn package`.
 

@@ -1,0 +1,22 @@
+diff --git a/engine/server/sv_client.c b/engine/server/sv_client.c
+index c406fbb2..4e7521c4 100644
+--- a/engine/server/sv_client.c
++++ b/engine/server/sv_client.c
+@@ -684,7 +684,16 @@ void SV_DropClient( sv_client_t *cl, qboolean crash )
+ 
+ 		if( !FBitSet( cl->flags, FCL_FAKECLIENT ) )
+ 		{
+-			Netchan_TransmitBits( &cl->netchan, 0, NULL );
++			// ignition-cstrike: the disconnect goes as unreliable data as well, as HLDS sends it
++			// and as SV_FinalMessage does. In the reliable stream alone it waits behind any
++			// reliable message the client hasn't acknowledged yet, and the client is freed before
++			// it's sent: a kicked player sat in a dead match until their own timeout
++			byte final_buf[16];
++			sizebuf_t final;
++
++			MSG_Init( &final, "Disconnect", final_buf, sizeof( final_buf ));
++			MSG_BeginServerCmd( &final, svc_disconnect );
++			Netchan_TransmitBits( &cl->netchan, MSG_GetNumBitsWritten( &final ), MSG_GetData( &final ));
+ 		}
+ 	}
+ 

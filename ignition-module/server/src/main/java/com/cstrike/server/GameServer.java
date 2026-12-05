@@ -429,10 +429,13 @@ public final class GameServer implements AutoCloseable {
         };
         cfg.net = net;
         // -noip6: the match's network is IPv4 (the gateway's virtual addresses)
-        cfg.args.addAll(List.of("-noip6", "+maxplayers", Integer.toString(Math.max(2, Math.min(32, options.maxPlayers))),
+        cfg.args.addAll(List.of("-noip6", "+maxplayers", Integer.toString(Math.max(4, Math.min(32, options.maxPlayers))),
                 // sv_lan paces each player by sv_lan_rate, 20000 bytes a second by default: at 60
                 // updates a second a busy 32-player match would get fewer; the engine's maximum
                 "+sys_ticrate", Integer.toString(TICRATE), "+sv_lan", "1", "+sv_lan_rate", "100000", "+hostname", "Ignition Counter-Strike",
+                // Updates a second a player may ask for: up to the server's own frames (the engine's
+                // default caps them at 60)
+                "+sv_maxupdaterate", Integer.toString(TICRATE),
                 // No uploads from players (custom sprays): the server would keep them in its memory
                 // (MATCH_CFG sets this again after server.cfg)
                 "+sv_allowupload", "0", "+servercfgfile", MATCH_CFG,

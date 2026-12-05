@@ -6,7 +6,8 @@
 # bytes; they all arrive, in order, when the stall ends). Everything else passes untouched.
 # The browser's own TCP is real here, so the gateway's send queue fills as it does on a stalled line.
 #
-#   python -I stall-proxy.py LISTEN_PORT GATEWAY_PORT SCHEDULE [ONLY]
+#   python -I stall-proxy.py LISTEN_PORT GATEWAY SCHEDULE [ONLY]
+#   GATEWAY: a local port, or HOST:PORT (a gateway elsewhere, e.g. behind a reverse proxy)
 #   e.g. python -I stall-proxy.py 18143 18092 30:12,90:25
 #   SCHEDULE: comma-separated AT:SECONDS, each a stall of SECONDS starting AT seconds after a
 #   match socket opens. ONLY (optional): stall only every ONLY-th match socket opened (1: all).
@@ -15,7 +16,9 @@
 # Prints a line per match socket and per stall.
 import asyncio, os, sys, time
 
-LISTEN, TARGET = int(sys.argv[1]), int(sys.argv[2])
+LISTEN = int(sys.argv[1])
+THOST, _, TPORT = sys.argv[2].rpartition(':')
+THOST, TARGET = THOST or '127.0.0.1', int(TPORT)
 SCHEDULE = [tuple(float(x) for x in s.split(':')) for s in sys.argv[3].split(',') if s]
 ONLY = int(sys.argv[4]) if len(sys.argv) > 4 else 1
 GLOBAL = os.environ.get('STALL_GLOBAL') == '1'
@@ -84,7 +87,7 @@ async def handle(creader, cwriter):
     except (ConnectionError, OSError):
         return
     try:
-        greader, gwriter = await asyncio.open_connection('127.0.0.1', TARGET)
+        greader, gwriter = await asyncio.open_connection(THOST, TARGET)
     except OSError:
         cwriter.close()
         return
@@ -141,7 +144,7 @@ async def main():
     if GLOBAL:
         link = Gate()
         asyncio.ensure_future(outages())
-    log('proxy 127.0.0.1:%d -> 127.0.0.1:%d, stalls %s, %s' % (LISTEN, TARGET, SCHEDULE,
+    log('proxy 127.0.0.1:%d -> %s:%d, stalls %s, %s' % (LISTEN, THOST, TARGET, SCHEDULE,
         'the whole link (STALL_GLOBAL)' if GLOBAL else 'every %d match socket(s)' % ONLY))
     async with server:
         await server.serve_forever()

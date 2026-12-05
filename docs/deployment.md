@@ -159,6 +159,7 @@ downloads what each match needs, every time.
 | Keep downloading while this page is open | A checkbox on the Game Data page, kept per browser: for a display left on that page, it gets whatever is missing and checks the gateway's data every 10 minutes. Press Ask to Keep there too |
 | Data changes | Adding or changing game data on the gateway costs browsers only the packs that changed. The Game Data page marks older copies Stale and Update replaces them |
 | Save-Data | A browser asking to save data (Chrome's Lite mode) doesn't download the core quietly: the line offers Get It Now instead |
+| How long browsers keep it | Maps no game in that browser has used for 30 days are removed the next time any page of the game opens there (not with Keep downloading on). A browser that never comes back keeps the data until it clears it itself (low disk, or the player clearing the site's data) |
 
 ### Game code
 

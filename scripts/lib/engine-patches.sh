@@ -32,6 +32,8 @@ apply_engine_patches() {
   apply_patch "$FWGS" "$ROOT/engine/patches/24-engine-log-safe-names.patch"
   apply_patch "$FWGS" "$ROOT/engine/patches/27-engine-hd-game-folder.patch"
   apply_patch "$FWGS" "$ROOT/engine/patches/29-engine-client-drop-count.patch"
+  apply_patch "$FWGS" "$ROOT/engine/patches/30-engine-response-stats.patch"
+  apply_patch "$FWGS" "$ROOT/engine/patches/31-engine-drop-reaches-player.patch"
 }
 # The game code's own patches (cs16-client and its submodules): the browser's and the gateway's
 # server's builds

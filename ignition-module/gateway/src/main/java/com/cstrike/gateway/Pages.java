@@ -102,6 +102,8 @@ final class Pages {
 
     /** Players shown in the Games card (the most recent). */
     static final int MAX_ROWS = 30;
+    /** The Players table lists pages that left or went away this long ago at most; older ones are only counted */
+    static final long RECENT_MS = 10 * 60_000L;
     /** A match's bots waiting for the gateway to make the map's navigation file (NavFiles) */
     static final String BOTS_WAITING = "Bots join once the gateway has learned this map (the first time only, a few minutes).";
     /** Bots a match may have: each costs its server about 0.1 ms a frame, more at round starts */
@@ -393,7 +395,10 @@ final class Pages {
         MatchLog.keepOnly(d.matches.stream().map(x -> x.id).collect(java.util.stream.Collectors.toList()));
         List<CStrikeModule.Player> all = new ArrayList<>(m.players.values());
         all.sort((a, b) -> Long.compare(b.last, a.last));
-        List<CStrikeModule.Player> list = all.subList(0, Math.min(all.size(), MAX_ROWS));
+        // Pages playing now, and those gone in the last minutes: a busy hour's old pages are only
+        // counted below the table, so they don't read as sessions still open
+        List<CStrikeModule.Player> list = all.stream().filter(p -> p.playing(now) || now - p.last < RECENT_MS)
+                .limit(MAX_ROWS).collect(java.util.stream.Collectors.toList());
         long total = m.packBytesFetched();
         for (CStrikeModule.Player p : list) {
             boolean on = p.playing(now);
@@ -406,6 +411,9 @@ final class Pages {
                 if (x.id.equals(p.match)) {
                     in = x;
                 }
+            }
+            if (!on) {
+                in = null;   // a page gone from the match isn't in it, though the match goes on
             }
             r.match = in == null ? "" : in.shortId;
             MatchLog.State s = in == null ? null : MatchLog.of(in.id);
@@ -680,7 +688,8 @@ final class Pages {
         }
         sb.append("</select></div>")
                 .append("<div class=\"field\"><label for=\"mpMax\">Max Players</label><select id=\"mpMax\">");
-        for (int n : new int[] {2, 4, 6, 8, 10, 12, 16, 20, 24, 32}) {
+        // From 4: the engine's dedicated server raises any smaller limit to 4
+        for (int n : new int[] {4, 6, 8, 10, 12, 16, 20, 24, 32}) {
             sb.append(option(String.valueOf(n), String.valueOf(n), n == 12));
         }
         sb.append("</select></div>")
@@ -821,7 +830,9 @@ final class Pages {
         }
         sb.append("<div class=\"sub-title\">Players</div>");
         if (d.players.isEmpty()) {
-            sb.append("<div class=\"muted\">Nobody has played since the gateway started.</div>");
+            sb.append("<div class=\"muted\">").append(d.morePlayers > 0
+                    ? "Nobody has played in the last 10 minutes (" + d.morePlayers + " earlier in the last hour)."
+                    : "Nobody has played since the gateway started.").append("</div>");
         } else {
             sb.append("<table><tr><th>Player</th><th>Match</th><th>Team</th><th>Status</th><th>Playing For</th><th title=\"The round trip to the gateway\">Ping</th>")
                     .append("<th title=\"Reported by the browser\">Frame Rate</th><th title=\"Game data this browser has\">Data</th>")
@@ -838,7 +849,7 @@ final class Pages {
             }
             sb.append("</table>");
             if (d.morePlayers > 0) {
-                sb.append("<div class=\"muted\" style=\"margin-top:8px\">And ").append(d.morePlayers).append(" more in the last hour.</div>");
+                sb.append("<div class=\"muted\" style=\"margin-top:8px\">And ").append(d.morePlayers).append(" more earlier in the last hour.</div>");
             }
         }
         if (!d.gateway.isEmpty()) {

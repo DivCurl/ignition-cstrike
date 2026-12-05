@@ -144,6 +144,23 @@ and then drops the newer ones, as the game's own UDP would lose them: the socket
 that hears nothing for 20 s opens a new socket, for up to a minute. If the engine was put out of
 the match meanwhile (its 60 s timeout, or the server's 65 s), the page says so and rejoins in place
 once the gateway answers again, three times in ten minutes on its own: it never closes the game.
+A server that turns the engine away before it's in (a full match) is asked again every few seconds
+for a minute before the page says it couldn't join: bots filling a match keep one place free and
+give up another only once a newcomer is in, so friends joining at once find it full for a moment.
+A kick isn't a drop: the server sends the kicked player its reason, then the disconnect (patched
+to go out at once, as the original server sends it), and the page shows "Removed from the match"
+with the reason and leaves rejoining to the player.
+
+**Updates and interpolation.** Each player gets up to 100 updates a second and sends 100 commands,
+the server's own frame rate (the engine caps updates at 60 unless the server raises
+`sv_maxupdaterate`, which the match does). Against 60, the game answers a player's input 5-7 ms
+sooner at every round trip tested, with no more prediction corrections per update and no harm to
+slow or thin lines ([Building](building.md#tests-and-tools)). The game draws the other players
+`ex_interp` seconds in the past, so a late update still has one after it to move toward. The play
+page starts each game at the engine's 0.1, which rides over a gap of about 90 ms between updates,
+and lowers it to 0.05 (the others shown 50 ms sooner) once the line has gone 30 s without a gap over
+45 ms. Two such gaps within 30 s, or one over 100 ms, put it back to 0.1 for at least a minute, so a
+borderline line settles at 0.1.
 
 Hosting and joining are limited per browser and per address, so a script that makes up browser
 ids can't take every match or every ticket: one match per browser, half the gateway's match cap
@@ -301,6 +318,12 @@ so starting a game while the start page is still downloading costs nothing: in a
 page had 19.1 of core's 31.9 MB when Host and Play was clicked, and the game's tab asked for
 `bytes=19089605-` and got the other 12.8 MB. Archives of earlier data are told apart from the
 records alone, without reading the archives.
+
+Nothing stays for good. Each record keeps when a game last used its archive (a download counts),
+and every page of the game removes archives of earlier data and those no game has used for 30 days,
+unless Keep Downloading is on (a display kept ready). The store is best effort: the pages don't ask
+the browser to keep it (the Game Data page's Ask to Keep is the player's own choice), so a browser
+short of disk may clear it too, and games download what they need again.
 
 | Page | What it downloads |
 |---|---|

@@ -78,6 +78,7 @@
   async function refresh() {
     try {
       await P.loadIndex();
+      await P.prune();
       error = '';
     } catch (e) {
       error = e.message;
@@ -321,7 +322,7 @@
         + 'the browser may clear this data when its disk runs low. Games download it again then.</div></td></tr>';
     } else {
       const used = est.usage || 0, quota = est.quota || 0, free = Math.max(0, quota - used);
-      const keep = persisted ? '<span class="ok">Kept</span><div class="muted">The browser keeps this data until you clear it.</div>'
+      const keep = persisted ? '<span class="ok">Kept</span><div class="muted">The browser keeps this data until you clear it, or no game uses it for ' + P.KEEP_DAYS + ' days.</div>'
         : '<span class="warn">Best effort</span> <button class="link-btn" id="dpKeep">[Ask to Keep]</button>'
           + '<div class="muted">The browser may clear it when the disk runs low.</div>';
       rows = `<tr><td>This site uses</td><td>${mb(used)} MB<div class="meter"><div style="width:${quota ? Math.min(100, used * 100 / quota).toFixed(1) : 0}%"></div></div></td></tr>`
@@ -335,7 +336,9 @@
     const kiosk = lsGet('cs.packs.keep') === '1';
     set(el, `<div class="card-title">Storage</div><table class="kv">${rows}</table>${warn}
       <label class="kiosk"><input type="checkbox" id="dpKiosk"${kiosk ? ' checked' : ''}><span>Keep downloading while this page is open
-      <span class="muted">For a display left on this page: gets whatever is missing, again whenever the gateway's game data changes, and waits while a game plays in this browser.</span></span></label>`);
+      <span class="muted">For a display left on this page: gets whatever is missing, again whenever the gateway's game data changes, and waits while a game plays in this browser.</span></span></label>
+      <div class="muted" style="margin-top:8px">${kiosk ? 'Kept whatever its age while Keep downloading is on.'
+        : `Maps no game here has used for ${P.KEEP_DAYS} days are removed from this browser.`}</div>`);
     if ($('dpKeep')) $('dpKeep').onclick = async () => {
       try { persisted = await navigator.storage.persist(); } catch (e) { persisted = false; }
       if (!persisted) $('dpKeep').textContent = '[Ask to Keep] (refused)';

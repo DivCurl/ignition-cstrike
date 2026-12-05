@@ -85,3 +85,6 @@ media/showcase/
 
 # Test helper build output
 spike/game-tags/target/
+
+# Python bytecode (spike scripts)
+__pycache__/

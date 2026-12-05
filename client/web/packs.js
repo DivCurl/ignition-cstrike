@@ -13,6 +13,9 @@ window.CsPacks = (() => {
   const DB = 'ignition-cstrike', DB_VERSION = 2;
   // A pack's archive is kept in chunks of this size, each written with how far the archive got
   const CHUNK = 1 << 20;
+  // Archives no game has used for this long go (prune): game data doesn't sit in a browser for
+  // good after its player stopped playing. Not with Keep downloading on (a display kept ready)
+  const KEEP_DAYS = 30, KEEP_MS = KEEP_DAYS * 86400000;
   const sleep = (ms) => new Promise(res => setTimeout(res, ms));
   const prop = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const pad = (i) => String(i).padStart(5, '0');
@@ -208,11 +211,30 @@ window.CsPacks = (() => {
   }
   /** Removes these packs (their current archives). */
   function remove(names) { return removeKeys(names.flatMap(n => parts(n).map(a => a.key))); }
-  /** Removes archives the index doesn't name (an earlier data's). */
+  /** Marks an archive used by a game now (its record's used time), best effort. */
+  async function markUsed(key) {
+    try {
+      await tx('meta', 'readwrite', s => {
+        const r = s.get(key);
+        r.onsuccess = () => { if (r.result) s.put(Object.assign(r.result, { used: Date.now() }), key); };
+        return null;
+      });
+    } catch (e) { /* not kept anyway */ }
+  }
+  /** Whether this browser keeps the data whatever its age (the Game Data page's Keep downloading). */
+  function keptForGood() {
+    try { return localStorage.getItem('cs.packs.keep') === '1'; } catch (e) { return false; }
+  }
+  /**
+   * Removes archives the index doesn't name (an earlier data's), and those no game has used for
+   * KEEP_DAYS (downloaded and never played counts from the download).
+   */
   async function prune() {
     const h = await held();
-    await removeKeys(h.stale.map(m => m.key));
-    return h.stale.length;
+    const now = Date.now();
+    const old = keptForGood() ? [] : [...h.byKey.values()].filter(m => now - (m.used || m.at || 0) > KEEP_MS);
+    await removeKeys(h.stale.concat(old).map(m => m.key));
+    return h.stale.length + old.length;
   }
 
   // ---------------------------------------------------------------- one archive, kept as it arrives
@@ -264,7 +286,10 @@ window.CsPacks = (() => {
       }
       stats.fromStore += got;
       if (o.onProgress) o.onProgress(got);
-      if (meta.done && got === a.size) return { bytes: out, from: 'browser', resumed: 0, stored: true };
+      if (meta.done && got === a.size) {
+        if (o.keep) markUsed(a.key);
+        return { bytes: out, from: 'browser', resumed: 0, stored: true };
+      }
     }
     const resumed = got;
     // The chunk being filled: a partial last chunk from before is filled on
@@ -294,7 +319,8 @@ window.CsPacks = (() => {
         if (o.idleWrites && window.requestIdleCallback) await new Promise(res => requestIdleCallback(res, { timeout: 1000 }));
         await tx(['meta', 'chunks'], 'readwrite', (m, c) => {
           if (bytes) c.put(bytes, a.key + '/' + pad(i));
-          m.put({ key: a.key, name: a.name, game: a.game, sha: a.sha, size: a.size, have, done, at: Date.now(), owner: PAGE }, a.key);
+          m.put({ key: a.key, name: a.name, game: a.game, sha: a.sha, size: a.size, have, done, at: Date.now(), owner: PAGE,
+            used: o.keep ? Date.now() : (meta && meta.used) || Date.now() }, a.key);
           return null;
         });
       }).catch((e) => {
@@ -652,7 +678,7 @@ window.CsPacks = (() => {
   return {
     BASE, CHUNK, net, stats, store,
     probe, loadIndex, get index() { return index; }, info, wantHd, hdPack, idle, demand, parts, sizeOf, needsFor, minimum, fetchable,
-    held, haveOf, packState, remove, removeKeys, prune, getPart, Downloader,
+    held, haveOf, packState, remove, removeKeys, prune, KEEP_DAYS, getPart, Downloader,
     post, ask, gameRunning, announcePlaying, announceEnded, peers, onMessage: (fn) => listeners.add(fn),
     lazyPart,
   };

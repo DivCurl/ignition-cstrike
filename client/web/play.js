@@ -497,23 +497,35 @@ const keepsFiles = !anonymous;
 // each of its packets one binary WebSocket message, both ways. Without a match, nothing goes out.
 const SERVER_IP = ((10 << 24) | 1) >>> 0, SERVER_PORT = 27015;
 const match = { ws: null, queue: [], up: 0, down: 0, closed: null, reconnects: 0, reconnecting: false, lastHeard: 0, silences: 0,
-  t0: 0, joinMs: 0, rtt: 0, rtts: [], pktUp: 0, pktDown: 0, drops: 0, rejoins: 0, rejoin: null, rejoinTimes: [] };
+  t0: 0, joinMs: 0, rtt: 0, rtts: [], pktUp: 0, pktDown: 0, drops: 0, rejoins: 0, rejoin: null, rejoinTimes: [], joinTries: 0, refusedAt: 0 };
 
-// Testing over the internet from a LAN: lag=RTT[,JITTER[,SPIKES[,SPIKEMS]]] (milliseconds; SPIKES:
-// the chance in percent, each second, of a stall of SPIKEMS, as TCP's resend of a lost packet holds
-// up everything behind it) delays the match's packets both ways, half the round trip each, plus up
-// to JITTER at random. Packets keep their order, as on a WebSocket. Off without lag=.
+// Testing over the internet from a LAN: lag=RTT[,JITTER[,SPIKES[,SPIKEMS[,KBPS]]]] (milliseconds;
+// SPIKES: the chance in percent, each second, of a stall of SPIKEMS, as TCP's resend of a lost packet
+// holds up everything behind it; KBPS: the line's rate each way, in kilobits a second) delays the
+// match's packets both ways, half the round trip each, plus up to JITTER at random. On a line with a
+// rate, each packet (with about 50 bytes of WebSocket, TCP and IP around it) waits its turn on the
+// wire; past 640 ms of packets waiting to the page, newer ones are lost, as the gateway drops them
+// for a connection that stops taking them. Packets keep their order, as on a WebSocket. Off without
+// lag=.
 const LAG = (() => {
   const v = (q.get('lag') || '').split(',').map(Number);
   if (!matchId || !(v[0] > 0)) return null;
-  return { rtt: Math.min(v[0], 2000), jitter: Math.min(v[1] || 0, 1000), spikes: Math.min(v[2] || 0, 100), spikeMs: Math.min(v[3] || 300, 5000) };
+  return { rtt: Math.min(v[0], 2000), jitter: Math.min(v[1] || 0, 1000), spikes: Math.min(v[2] || 0, 100), spikeMs: Math.min(v[3] || 300, 5000),
+    kbps: v[4] > 0 ? Math.max(v[4], 16) : 0 };
 })();
-const lagDir = () => ({ last: 0, spikeEnd: 0 });
-const lagUp = lagDir(), lagDown = lagDir();
-function lagged(dir, fn) {
+const lagDir = (down) => ({ last: 0, spikeEnd: 0, wire: 0, down, lost: 0 });
+const lagUp = lagDir(false), lagDown = lagDir(true);
+function lagged(dir, fn, bytes) {
   if (!LAG) { fn(); return; }
   const now = performance.now();
-  let at = now + LAG.rtt / 2 + Math.random() * LAG.jitter;
+  let sent = now;
+  if (LAG.kbps && bytes) {
+    const wait = Math.max(0, dir.wire - now);
+    if (dir.down && wait > 640) { dir.lost++; return; }
+    sent = now + wait + (bytes + 50) * 8 / LAG.kbps;
+    dir.wire = sent;
+  }
+  let at = sent + LAG.rtt / 2 + Math.random() * LAG.jitter;
   if (now < dir.spikeEnd) at = Math.max(at, dir.spikeEnd + LAG.rtt / 2);
   at = Math.max(at, dir.last);   // in order
   dir.last = at;
@@ -530,7 +542,7 @@ const matchNet = {
     const ws = match.ws;
     if (!ws || ws.readyState !== 1 || ip !== SERVER_IP || port !== SERVER_PORT) return -1;
     const copy = bytes.slice();   // a copy: the engine's memory may move or change
-    lagged(lagUp, () => { if (ws.readyState === 1) ws.send(copy); });
+    lagged(lagUp, () => { if (ws.readyState === 1) ws.send(copy); }, copy.length);
     match.up += bytes.length;
     match.pktUp++;
     return bytes.length;
@@ -544,7 +556,7 @@ setInterval(() => {
   const ws = match.ws;
   if (!ws || ws.readyState !== 1 || document.hidden) return;
   const t = performance.now().toFixed(1);
-  lagged(lagUp, () => { if (ws.readyState === 1) ws.send('ping:' + t); });
+  lagged(lagUp, () => { if (ws.readyState === 1) ws.send('ping:' + t); }, 20);
 }, 2000);
 function pong(text) {
   const rtt = performance.now() - Number(text.slice(5));
@@ -671,13 +683,13 @@ async function openMatchSocket() {
     ws.onmessage = (e) => {
       match.lastHeard = performance.now();
       if (typeof e.data === 'string') {
-        if (e.data.startsWith('pong:')) lagged(lagDown, () => pong(e.data));
+        if (e.data.startsWith('pong:')) lagged(lagDown, () => pong(e.data), 20);
         return;
       }
       match.down += e.data.byteLength;
       match.pktDown++;
       const packet = { ip: SERVER_IP, port: SERVER_PORT, data: new Uint8Array(e.data) };
-      lagged(lagDown, () => { if (match.queue.length < 2000) match.queue.push(packet); });
+      lagged(lagDown, () => { if (match.queue.length < 2000) { match.queue.push(packet); packetArrived(); } }, e.data.byteLength);
     };
     ws.onclose = (e) => {
       clearTimeout(openTimer);
@@ -717,6 +729,53 @@ setInterval(() => {
 }, 1000);
 
 /**
+ * Interpolation to the link. The game draws the other players ex_interp seconds in the past, so an
+ * update that comes late still has one after it to move toward. 0.1 (the engine's default, and its
+ * cap) rides over a gap of about 90 ms between the server's updates; 0.05 shows the others 50 ms
+ * sooner but rides over only about 40 ms, and on a stalling line they stutter more. So 0.1 unless the
+ * line has earned 0.05: 30 s in the level without a gap over 45 ms between the match's packets. Two
+ * such gaps within 30 s, or one over 100 ms, put it back to 0.1 for at least a minute: a borderline
+ * line settles at 0.1 and stays there.
+ */
+const interp = { value: 0.1, lastPacket: 0, late: [], cleanSince: 0, holdUntil: 0, switches: 0, lowMs: 0, tick: 0,
+  fixed: q.get('interp') === 'fixed' };   // tests: interp=fixed keeps 0.1, to compare
+function packetArrived() {
+  const now = performance.now();
+  if (interp.lastPacket && match.inLevel && now - interp.lastPacket > 45) interp.late.push({ at: now, gap: now - interp.lastPacket });
+  interp.lastPacket = now;
+}
+function setInterp(v) {
+  if (v === interp.value) return;
+  interp.value = v;
+  interp.switches++;
+  hl.cmd('ex_interp ' + v);
+}
+setInterval(() => {
+  const now = performance.now();
+  if (interp.value === 0.05 && interp.tick) interp.lowMs += now - interp.tick;
+  interp.tick = now;
+  if (interp.fixed || !matchId || !match.inLevel || hl.quit || document.hidden || (typeof Module !== 'undefined' && Module.cspace && Module.cspace.background)) {
+    // Out of the level, or hidden (the game runs 20 frames a second then): start over when back
+    interp.lastPacket = 0;
+    interp.late = [];
+    interp.cleanSince = 0;
+    return;
+  }
+  if (!interp.cleanSince) interp.cleanSince = now;
+  interp.late = interp.late.filter(l => now - l.at < 30000);
+  if (interp.late.length >= 2 || interp.late.some(l => l.gap > 100)) {
+    interp.cleanSince = now;
+    interp.late = [];
+    if (interp.value !== 0.1) {
+      setInterp(0.1);
+      interp.holdUntil = now + 60000;
+    }
+  } else if (interp.value !== 0.05 && now - interp.cleanSince >= 30000 && now >= interp.holdUntil) {
+    setInterp(0.05);
+  }
+}, 1000);
+
+/**
  * The match is over for this page (the gateway closed it on purpose, or a reconnect gave up): its
  * socket goes, and the page says why; before the game runs, the loading screen does.
  */
@@ -751,6 +810,43 @@ function closeMatch() {
 }
 
 /**
+ * The server's notice to a player it kicks (the engine's kick command: an idle player, an admin),
+ * sent just before the disconnect, which the engine counts as a drop like any other: the page
+ * remembers it, so the drop that follows shows the reason and waits for the player instead of
+ * rejoining by itself (which would undo the kick).
+ */
+function noticeKick(line) {
+  const s = String(line).replace(/\^\d/g, '').trim();
+  if (hl.kickNext) {   // the line after "Kicked with message:" is the reason
+    hl.kickNext = false;
+    kicked(s);
+    return;
+  }
+  if (/^Kicked with message:$/.test(s)) { hl.kickNext = true; return; }
+  const m = /You were kicked from the game(?: with message: "([^"]*)")?/.exec(s);
+  if (m) kicked(m[1] || '');
+}
+
+/**
+ * The server kicked this player. Its out-of-band notice ("Kicked with message:" and the reason) comes
+ * at once; its disconnect may come later or, from a server without engine patch 31, not at all (it
+ * waits behind unacknowledged reliable messages and the server frees the place first), leaving the
+ * game in a dead match until its own 60 s timeout. So the page doesn't wait: it disconnects the game
+ * and says why, and rejoining is the player's choice.
+ */
+function kicked(reason) {
+  hl.kick = { at: performance.now(), reason };
+  if (!matchId || match.done || match.rejoin || !match.inLevel || hl.quit) return;   // the watcher sees to it
+  setTimeout(() => {
+    if (!match.inLevel || match.rejoin || match.done || hl.quit) return;
+    const kick = hl.kick;
+    hl.kick = null;
+    rejoinSoon(kick || { reason });   // out of the level first, so the Disconnect below isn't leaving the match
+    hl.cmd('disconnect');
+  }, 500);
+}
+
+/**
  * The game was put out of the match without asking (the server dropped it, or its connection
  * timed out): the page takes it back in, in place, once the match's socket is open again: the
  * engine connects as it did at the start (the gateway gives this browser its old address), with
@@ -759,23 +855,25 @@ function closeMatch() {
  * doesn't loop.
  */
 const REJOIN_DELAY = 3000;
-function rejoinSoon() {
+function rejoinSoon(kick) {
   if (match.rejoin || load.phase !== 'playing' || hl.quit) return;
   match.drops++;
-  report.errors.push('dropped from the match at ' + Math.round(performance.now() / 1000) + ' s');
+  report.errors.push((kick ? 'kicked' : 'dropped') + ' from the match at ' + Math.round(performance.now() / 1000) + ' s');
   match.inLevel = false;
   match.connecting = false;
   match.droppedAt = 0;
   if (document.pointerLockElement) document.exitPointerLock();
   const now = Date.now();
   match.rejoinTimes = match.rejoinTimes.filter(t => now - t < 600000);
-  const auto = match.rejoinTimes.length < 3;
-  match.rejoin = { auto, at: performance.now() + REJOIN_DELAY, t0: performance.now() };
+  const auto = !kick && match.rejoinTimes.length < 3;
+  match.rejoin = { auto, kick: !!kick, at: performance.now() + REJOIN_DELAY, t0: performance.now() };
   sendReport('dropped');
   $('canvas').style.visibility = 'hidden';
   $('overlay').__html = null;
-  $('overlay').innerHTML = `<div class="load"><div class="load-title">Dropped from the match</div>
-    <div class="ended-text">The connection to the match dropped. The match goes on: you go back in once the connection is back.</div>
+  const text = kick ? "The match's server removed you" + (kick.reason ? ' ("' + esc(kick.reason) + '")' : '') + '. The match goes on: rejoin when you are ready.'
+    : 'The connection to the match dropped. The match goes on: you go back in once the connection is back.';
+  $('overlay').innerHTML = `<div class="load"><div class="load-title">${kick ? 'Removed from the match' : 'Dropped from the match'}</div>
+    <div class="ended-text">${text}</div>
     <div class="ended-text" id="rejoinNote"></div>
     <div class="ended-row"><a class="bar-link" href="" id="btnRejoin">[Rejoin]</a><a class="bar-link" href="" id="btnStayOut">[Stay out]</a>
     <a class="bar-link" href="/system/cstrike/" id="btnHome">[Back to the start page]</a></div></div>`;
@@ -792,7 +890,7 @@ function rejoinSoon() {
     if (!ready) {
       if (note) note.textContent = 'Waiting for the connection to the gateway (' + Math.round((t - r.t0) / 1000) + ' s).';
     } else if (!r.auto) {
-      if (note) note.textContent = 'Dropped three times in ten minutes: rejoin when you are ready.';
+      if (note) note.textContent = r.kick ? '' : 'Dropped three times in ten minutes: rejoin when you are ready.';
     } else if (t < r.at) {
       if (note) note.textContent = 'Rejoining in ' + Math.ceil((r.at - t) / 1000) + ' s.';
     } else {
@@ -803,6 +901,8 @@ function rejoinSoon() {
       $('overlay').innerHTML = '';
       $('overlay').__html = '';
       $('canvas').style.visibility = '';
+      match.connecting = true;   // a refusal (the place taken meanwhile) is asked again, as at the start
+      match.refusedAt = 0;
       hl.cmd('connect 10.0.0.1:27015');   // as the engine's +connect at the start
     }
   }, 250);
@@ -847,8 +947,10 @@ async function loadAll() {
   await askMatchName();
   // The pack index (the redirect leads to the current data's folder); archives of earlier data go
   index = await CsPacks.loadIndex();
-  CsPacks.prune();
-  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  // Archives of earlier data, and those unused for a month, go. The store stays best effort (no
+  // persist() here): the browser may clear it when its disk runs low; the Game Data page's Ask to
+  // Keep is the player's own choice
+  await CsPacks.prune();
 
   // The player's settings first (small)
   try { FS.mkdir('/rwdir'); } catch (e) { /* exists */ }
@@ -863,11 +965,14 @@ async function loadAll() {
   {
     matchMap = await joinMatch();
     // The engine reads its arguments as it starts, after this: the player's name before +connect,
-    // and 60 updates a second from the server and 60 commands to it (the engine's defaults are 20
-    // and 30; a Steam install's config has 60 and 60). The server's frames cost about 1.5 times as
-    // much and the traffic 1.4 times (NOTES 7.9); the server's limit per player is sv_lan_rate
-    // (GameServer sets the engine's maximum)
-    args.splice(args.indexOf('+connect'), 0, '+name', '"' + matchName + '"', '+cl_updaterate', '60', '+cl_cmdrate', '60');
+    // and 100 updates a second from the server and 100 commands to it (the engine's defaults are 20
+    // and 30; a Steam install's config has 60 and 60; the server's frame rate is 100, and GameServer
+    // lets players ask for that). On the test bed 100 took 10-20 ms off the slowest responses for
+    // about a quarter more of the gateway's CPU (NOTES 31); the server's limit per player is
+    // sv_lan_rate. And the interpolation at the engine's 0.1, which the player's config may have
+    // kept at 0.05 from the last game: the page lowers it once the line has earned it (interp)
+    args.splice(args.indexOf('+connect'), 0, '+name', '"' + matchName + '"', '+cl_updaterate', '100', '+cl_cmdrate', '100',
+      '+ex_interp', '0.1');
   }
   startHeartbeat();
   const map = matchMap;
@@ -1248,8 +1353,10 @@ function summary() {
   if (matchId) {
     const r = match.rtts.slice().sort((a, b) => a - b);
     report.match = { lag: LAG, joinMs: Math.round(match.joinMs), reconnects: match.reconnects, silences: match.silences,
-      drops: match.drops, rejoins: match.rejoins,
+      drops: match.drops, rejoins: match.rejoins, joinTries: match.joinTries,
       up: match.up, down: match.down, pktUp: match.pktUp, pktDown: match.pktDown, net: hl.netStats(),
+      interp: { now: interp.value, switches: interp.switches, lowSec: Math.round(interp.lowMs / 1000) },
+      lagLost: LAG && LAG.kbps ? lagDown.lost : undefined,
       rtt: r.length ? { n: r.length, min: r[0], median: r[r.length >> 1], p95: r[Math.floor(r.length * 0.95)], max: r[r.length - 1] } : null };
   }
   return report;
@@ -1305,6 +1412,9 @@ function started() {
   }
   if (matchId) {
     match.t0 = performance.now();   // the engine connects with its first frames: the join's time starts
+    // Connecting from now: a server that turns the player away answers within one round trip,
+    // between two of watchMap's looks, so the page never sees the client connecting
+    match.connecting = true;
     const bg = () => { if (Module.cspace && Module.cspace.setBackground) Module.cspace.setBackground(document.hidden); };
     document.addEventListener('visibilitychange', bg);
     bg();
@@ -1348,7 +1458,30 @@ hl.netStats = () => {
   // replace the reason it failed with that)
   if (typeof runtimeInitialized !== 'undefined' && !runtimeInitialized) return null;
   const drops = Module._Host_EmscriptenDrops;
-  return fn && !hl.quit ? { predictionErrors: fn(0), clamps: fn(1), drops: drops ? drops() : -1 } : null;
+  return fn && !hl.quit ? { predictionErrors: fn(0), clamps: fn(1), drops: drops ? drops() : -1, response: hl.response() } : null;
+};
+/**
+ * How the game answered its player (patch 30): the time from sending a command until the server's
+ * answer to it came, each update's (median, p95, p99, in 10 ms steps: the step's top), and the
+ * prediction corrections over 8, 32 and 64 units (a visible nudge, a jump back, a snap).
+ */
+hl.response = () => {
+  const fn = Module._Host_EmscriptenResponse;
+  if (!fn) return null;
+  const h = [];
+  for (let i = 0; i <= 100; i++) h.push(fn(i));
+  const n = h.reduce((a, b) => a + b, 0);
+  const at = (p) => {
+    let k = 0;
+    for (let i = 0; i <= 100; i++) { k += h[i]; if (k >= n * p) return i === 100 ? 1000 : (i + 1) * 10; }
+    return 0;
+  };
+  // The mean from the steps' middles (5 ms, 15 ms...; the last step, a second or more, as a second):
+  // finer than the 10 ms steps for comparing settings
+  let sum = 0;
+  for (let i = 0; i <= 100; i++) sum += h[i] * (i === 100 ? 1000 : i * 10 + 5);
+  return { n, mean: n ? Math.round(sum / n * 10) / 10 : 0, median: n ? at(0.5) : 0, p95: n ? at(0.95) : 0, p99: n ? at(0.99) : 0,
+    over8: fn(101), over32: fn(102), over64: fn(103) };
 };
 /** Drops so far (patch 29), or -1 when the engine can't say */
 hl.drops = () => {
@@ -1375,6 +1508,7 @@ function watchMap() {
       if (cs === 2 && !inGame) {
         match.inLevel = true;
         match.droppedAt = 0;
+        match.refusedAt = 0;
         match.dropsSeen = hl.drops();
       } else if (cs === 1) {
         match.connecting = true;
@@ -1387,11 +1521,26 @@ function watchMap() {
         // on the socket (matchOver), which says more. A drop the player didn't choose (patch 29
         // counts them) is never a quit: the page takes the game back in (rejoinSoon)
         if (!match.droppedAt) match.droppedAt = performance.now();
-        else if (performance.now() - match.droppedAt > 7000) {
+        else if (performance.now() - match.droppedAt > (match.inLevel ? 7000 : 3000)) {
           const dropped = hl.drops() > (match.dropsSeen || 0);
-          if (match.reconnecting || (match.inLevel && dropped)) rejoinSoon();
-          else if (!match.inLevel) matchOver('Could not join', "The match's server turned this player away (it may be full).", true);
-          else hl.cmd('quit');
+          const kick = hl.kick && performance.now() - hl.kick.at < 30000 ? hl.kick : null;
+          hl.kick = null;
+          if (match.inLevel && dropped && kick) rejoinSoon(kick);
+          else if (match.reconnecting || (match.inLevel && dropped)) rejoinSoon();
+          else if (!match.inLevel) {
+            // Turned away before it was ever in, most often a full match: bots filling it keep
+            // one place free and give up another only once a newcomer is in the game, so friends
+            // joining together find it full for a few seconds. The page asks again for a minute
+            if (!match.refusedAt) {
+              match.refusedAt = performance.now();
+              report.errors.push('turned away at ' + Math.round(performance.now() / 1000) + ' s');
+            }
+            if (performance.now() - match.refusedAt < 60000) {
+              match.joinTries++;
+              match.droppedAt = 0;
+              hl.cmd('connect 10.0.0.1:27015');   // as the engine's +connect at the start
+            } else matchOver('Could not join', "The match's server turned this player away (it may be full).", true);
+          } else hl.cmd('quit');
         }
       }
     }
@@ -1858,7 +2007,7 @@ args.push('-noip6', '+connect', '10.0.0.1:27015');   // the match's network is I
 var Module = {
   canvas,
   arguments: args,
-  print: (s) => { act.prints++; act.lastPrint = s; hl.log.push(s); if (hl.log.length > 300) hl.log.shift(); console.log(s); },
+  print: (s) => { act.prints++; act.lastPrint = s; hl.log.push(s); if (hl.log.length > 300) hl.log.shift(); noticeKick(s); console.log(s); },
   onExit: (code) => quitted(code),
   printErr: (s) => {
     if (/^program exited \(with status: (-?\d+)\)/.test(s)) quitted(Number(RegExp.$1));

@@ -40,9 +40,13 @@
     fill.innerHTML = '<option value="0">No bots</option>' + counts.map(n => `<option value="${n}">${n} players</option>`).join('');
     fill.value = String(want > 0 ? counts.reduce((best, n) => (n <= want ? n : best), counts[0]) : 0);
     const n = Number(fill.value);
+    // The game keeps one place free for people joining (bot_auto_vacate): a fill to every place
+    // leaves one bot fewer
+    const withYou = Math.min(n - 1, slots - 2), alone = Math.min(n, slots - 1);
     $('mpBotHint').textContent = n === 0
       ? `No bots: only people play. At most ${MAX_BOTS} bots: each one costs the gateway's processor.`
-      : `Fills the match to ${n} players: ${n - 1} bots and you (${n} bots with Start Server Only), one bot fewer for each person who joins. `
+      : `Fills the match to ${n} players: ${withYou} bots and you (${alone} bots with Start Server Only), one bot fewer for each person who joins. `
+        + (n >= slots ? 'The game keeps one place free for people joining. ' : '')
         + (top < MAX_BOTS ? `Max Players caps it at ${top}.` : `At most ${MAX_BOTS} bots: each one costs the gateway's processor.`)
         + (n > 0 && navPending.includes($('mpMap').value) ? ' ' + BOTS_WAITING : '');
   };

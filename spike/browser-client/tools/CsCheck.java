@@ -63,6 +63,8 @@ import java.util.regex.Pattern;
  * HL_WINDOW. The cpu: step is then ignored, and net: too when the profile emulates a network; the step
  * bed (run at the end as well) reports what the page sees: renderer, display rate, viewport and a
  * fixed job's time. Results name the profile's tag (the first [testbed] line, "average v2").
+ * HL_AFFINITY=MASK holds Chrome to those logical CPUs (hex, as cmd's start /affinity: FFFF0000 for
+ * CPUs 16-31, the CCD the test bed's profiles were measured on).
  * The engine's whole console goes to console.txt in the out dir.
  */
 public class CsCheck {
@@ -80,11 +82,17 @@ public class CsCheck {
         return s == null || s.isBlank() ? null : s.trim();
     }
 
+    /** Milliseconds on a clock that a change to the system's time doesn't move (step times, waits) */
+    static long now() {
+        return System.nanoTime() / 1_000_000;
+    }
+
     public static void main(String[] a) throws Exception {
         String chrome = a[0], url = a[1];
         Path out = Path.of(a[2]);
         Files.createDirectories(out);
         Path profile = Files.createTempDirectory("hlspike-chrome-");
+        System.out.println("profile " + profile.getFileName());   // the browser's processes carry it (burnin-procs.ps1)
         // A free port of Chrome's choosing (0) unless one is given: a fixed default meets other
         // tests' browsers on the same machine, and the steps would then run in their pages. Chrome
         // writes the port it took to DevToolsActivePort in the profile.
@@ -111,9 +119,22 @@ public class CsCheck {
             cmd.addAll(0, List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                     tools.resolve("Testbed.java").toString(), "launch", TESTBED));
         }
+        String affinity = blankToNull(System.getenv("HL_AFFINITY"));
+        if (affinity != null) {
+            // Chrome held to these logical CPUs (a hex mask, as cmd's start /affinity), so tests
+            // running side by side don't share cores: its processes inherit the mask
+            cmd.addAll(0, List.of("cmd.exe", "/c", "start", "\"\"", "/b", "/wait", "/affinity", affinity));
+        }
         chromeLog = out.resolve("chrome.log");
         Process p = new ProcessBuilder(cmd)
                 .redirectErrorStream(true).redirectOutput(chromeLog.toFile()).start();
+        // Killed from outside (Ctrl+C, the shell that started it stopped): the browser goes too. A
+        // forced kill of this process runs nothing, so its runner kills the process tree instead
+        Thread reaper = new Thread(() -> {
+            p.descendants().forEach(ProcessHandle::destroyForcibly);
+            p.destroyForcibly();
+        });
+        Runtime.getRuntime().addShutdownHook(reaper);
         try {
             String target = null;
             // The test bed compiles itself and finds the GPU first: give it longer
@@ -150,7 +171,7 @@ public class CsCheck {
             // Every page gets a recorder (window.__hlRec), installed before the page's own scripts so
             // it can tap the game's audio output: rec:start / rec:stop work on any page
             call("Page.addScriptToEvaluateOnNewDocument", "{\"source\":" + quote(RECORDER) + "}");
-            started = System.currentTimeMillis();
+            started = now();
             if (TESTBED != null) {
                 say("testbed " + testbedLines().stream().findFirst().orElse("(no [testbed] line in chrome.log)"));
             }
@@ -184,6 +205,29 @@ public class CsCheck {
             // Under the test bed, p is its Java and Chrome is below it
             p.descendants().forEach(ProcessHandle::destroyForcibly);
             p.destroyForcibly();
+            // The temp profile goes with its browser (it holds the game data the page downloaded,
+            // 60 MB and more a run); HL_KEEP_PROFILE=1 keeps it
+            if (!"1".equals(System.getenv("HL_KEEP_PROFILE"))) {
+                deleteProfile(profile);
+            }
+        }
+    }
+
+    /** Removes a temp profile, best effort: Chrome may hold a file for a moment after it exits. */
+    static void deleteProfile(Path dir) {
+        for (int i = 0; i < 5 && Files.exists(dir); i++) {
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+            } catch (IOException | java.io.UncheckedIOException e) {
+                // tried again below
+            }
+            if (Files.exists(dir)) {
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
         }
     }
 
@@ -395,9 +439,9 @@ public class CsCheck {
             case "until" -> {
                 int cut = arg.lastIndexOf(':');
                 Pattern re = Pattern.compile(arg.substring(0, cut));
-                long deadline = System.currentTimeMillis() + (long) (Double.parseDouble(arg.substring(cut + 1)) * 1000);
+                long deadline = now() + (long) (Double.parseDouble(arg.substring(cut + 1)) * 1000);
                 String hit = null;
-                while (hit == null && System.currentTimeMillis() < deadline) {
+                while (hit == null && now() < deadline) {
                     for (String line : snapshot()) {
                         if (re.matcher(line).find()) {
                             hit = line;
@@ -414,7 +458,7 @@ public class CsCheck {
     }
 
     static void say(String s) {
-        System.out.printf("[%6.1f s] %s%n", (System.currentTimeMillis() - started) / 1000.0, s);
+        System.out.printf("[%6.1f s] %s%n", (now() - started) / 1000.0, s);
     }
 
     static List<String> snapshot() {
